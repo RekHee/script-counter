@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<title>녹음 대본 글자수</title>
+<meta name="claude:search" content="성우 녹음 대본의 글자수나 장수를 세는 계산기. 크몽, 개인외주, 크레페 기준을 고르고 워드, PDF, 엑셀, 텍스트 파일을 넣거나 붙여넣으면 캐릭터별 결과와 합계를 보여준다. 센 줄을 확인하고 고칠 수 있다. 흰 바탕에 붉은 결과판이 있는 한 화면 도구. 글자수 세기, 분량 계산기, script character counter.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#191110);--ink:light-dark(#1b1311,#f6ebe8);--soft:light-dark(#6a5a56,#bfa9a4);--tint:light-dark(#fbeae6,#2b1b18);--line:light-dark(#e6d3ce,#46302b);--red:light-dark(#c42d1a,#a92715);--hot:light-dark(#b02513,#ff8d7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;overflow-wrap:anywhere;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:24px 16px 64px;display:grid;gap:28px}
+h1{font-size:32px;line-height:1.1;font-weight:900;margin:0}
+h2{font-size:19px;line-height:1.3;margin:0 0 10px}
+p{margin:0}
+.soft{color:var(--soft);font-size:14px}
+section+section{margin-top:28px}
+button,select,input,textarea,.file{font:inherit;color:inherit}
+button,.file{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover,.file:hover{background:var(--tint)}
+:focus-visible,.file:focus-within{outline:3px solid var(--hot);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#route button:first-child{grid-column:1/-1}
+.opts button{text-align:left;padding:10px 12px}.opts b,.opts span{display:block}.opts span{font-size:13px;opacity:.8}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.drop{border:2px dashed var(--line);border-radius:10px;padding:14px;display:grid;gap:10px}
+.drop.over{background:var(--tint);border-color:var(--hot)}
+.file{display:flex;align-items:center;justify-content:center;background:var(--red);border-color:var(--red);color:#fff;font-weight:700}
+.file:hover{background:var(--red);filter:brightness(1.1)}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+textarea{width:100%;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg);resize:vertical}
+input[type=text],input[type=number],select{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--bg);max-width:100%}
+input[type=number]{width:90px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--red);flex:none;margin:0}
+label.chk{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointer}
+#msg{margin-top:10px;font-weight:500}#msg.err{color:var(--hot)}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.cols label{font-size:14px}.cols select{width:100%;display:block}
+#out{background:var(--red);color:#fff;border-radius:12px;padding:16px 18px;position:sticky;top:8px;z-index:2}
+#big{font-size:clamp(40px,11vw,64px);line-height:1.05;font-weight:900;font-variant-numeric:tabular-nums}
+#who{list-style:none;margin:8px 0 0;padding:0;max-height:26vh;overflow:auto}
+#who li{display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-top:1px solid #ffffff55;font-variant-numeric:tabular-nums}
+#who span:last-child{flex:none}
+#out .row{margin-top:12px}#out button{background:#fff;color:#8f1f10;border:0;font-weight:700}
+#out :focus-visible{outline-color:#fff}
+#list{list-style:none;margin:12px 0;padding:0}
+#list li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:4px 12px;padding:10px 0;border-top:1px solid var(--line);align-items:start}
+#list li.off .t{text-decoration:line-through;color:var(--soft)}
+#list .t{white-space:pre-wrap}#list .n{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+#list .m{grid-column:2;font-size:13px;color:var(--soft)}#list .why{color:var(--hot)}
+#list button{min-height:44px;padding:4px 10px;font-size:14px;grid-column:3;justify-self:end}
+#list textarea,#list .fix{grid-column:2}#list .fix button{grid-column:auto}
+details{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}
+@media(min-width:960px){main{grid-template-columns:400px minmax(0,1fr);gap:28px 48px;padding:36px 32px 80px}header{grid-column:1/-1}h1{font-size:40px}}
+@media(max-width:420px){.cols{grid-template-columns:1fr}}
+</style></head><body>
+<main>
+<header><h1>녹음 대본 글자수</h1><p class="soft">대본은 이 기기 안에서만 읽어요. 보내거나 저장하지 않아요.</p><button id="install" style="margin-top:12px" hidden>이 PC에 앱으로 설치</button></header>
+<div>
+<section><h2>대본 경로</h2><div class="opts" id="route"></div></section>
+<section><h2>대본 넣기</h2>
+<div class="drop" id="drop">
+<label class="file"><input type="file" id="file" accept=".docx,.pdf,.xlsx,.xlsm,.txt,.csv,.tsv">파일 고르기</label>
+<p class="soft">워드, PDF, 엑셀, 텍스트 파일</p>
+<textarea id="paste" rows="4" aria-label="대본 붙여넣기" placeholder="또는 여기에 대본을 붙여넣으세요"></textarea>
+<div class="row"><button id="demo">예시로 해 보기</button><button id="clear">비우기</button></div>
+</div>
+<p id="msg" role="status"></p>
+<div id="cols" class="cols" hidden></div>
+<div id="sheets" class="row" style="margin-top:12px" hidden></div>
+</section>
+<section><h2>대본 형식</h2>
+<div class="opts" id="form"></div>
+<div id="cast" style="margin-top:12px" hidden><p class="soft" id="castmsg"></p><div class="row" id="chips" style="margin:8px 0"></div>
+<div class="row"><input type="text" id="myname" aria-label="캐릭터 이름 직접 쓰기" placeholder="이름 직접 쓰기"><button id="addname">추가</button></div></div>
+</section>
+</div>
+<div>
+<section id="out" aria-live="polite"><div id="big">0자</div><p id="basis"></p><ul id="who"></ul>
+<div class="row"><button id="copy">결과 복사</button><button id="docx" hidden>워드로 저장</button></div><p id="outmsg"></p></section>
+<section id="check" hidden><h2>센 줄 확인</h2>
+<div id="bulk"></div>
+<div class="row" id="tabs"></div>
+<ul id="list"></ul>
+<div class="row"><button id="more" hidden>더 보기</button><button id="reset">고친 것 되돌리기</button></div>
+<details><summary>캐릭터 이름이 안 적힌 대본이라면</summary>
+<p class="soft">줄 번호를 묶어서 누구 대사인지 알려주세요.</p>
+<div class="row" style="margin-top:8px"><input type="number" id="from" min="1" aria-label="시작 줄">부터 <input type="number" id="to" min="1" aria-label="끝 줄">까지 <input type="text" id="asname" aria-label="캐릭터 이름" placeholder="캐릭터 이름"><button id="assign">지정</button></div></details>
+</section>
+</div>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), fmt=n=>n.toLocaleString('ko-KR');
+const HAN=/[\uac00-\ud7a3]/g, han=s=>(s.match(HAN)||[]).length;
+
+/* ---------- 세는 규칙 ---------- */
+const CUT='\ue000'; // PDF에서 줄이 나뉘어 띄어쓰기가 있었는지 알 수 없는 자리
+const clean=s=>s.replace(/[\ue000\u200b\ufeff\u2060]/g,'').replace(/\r\n?|\u2028|\u000b/g,'\n').replace(/^\s*\n|\n\s*$/g,'');
+// 대사 안 줄바꿈은 띄어쓰기 1자, 빈 줄은 세지 않는다
+const flat=s=>clean(s).replace(/[ \t]*\n(?:[ \t]*\n)+[ \t]*/g,'').replace(/[ \t]*\n[ \t]*/g,' ');
+const paren=s=>s.replace(/\([^()]*\)|（[^（）]*）/g,'').trim();
+const size=(s,noSpace)=>[...(noSpace?s.replace(/\s/g,''):s)].length;
+
+/* ---------- 장수: 워드 새 문서(A4, 기본 여백, 맑은 고딕 12pt)에서 잰 값 ---------- */
+const PW=451.3,PH=684.85,LH=20.76,AFTER=8;
+const ADV=[3.49,4.72,7.28,6.6,10.05,9.82,2.78,3.68,3.68,5.1,8.4,2.62,4.91,2.62,4.76,6.6,6.6,6.6,6.6,6.6,6.6,6.6,6.6,6.6,6.6,2.62,2.62,8.4,8.4,8.4,5.51,11.74,7.91,7.01,7.61,8.62,6.19,6,8.44,8.7,3.22,4.31,7.09,5.78,10.99,9.19,9.3,6.86,9.3,7.31,6.52,6.41,8.44,7.61,11.44,7.2,6.75,6.98,3.68,9.15,3.68,8.4,5.1,3.26,6.22,7.2,5.66,7.24,6.41,3.79,7.24,6.94,2.96,2.96,6.08,2.96,10.58,6.94,7.2,7.2,7.24,4.24,5.21,4.12,6.94,5.85,8.85,5.59,5.92,5.55,3.68,2.89,3.68,8.4];
+const ADX={'…':8.89,'‘':2.78,'’':2.78,'“':4.54,'”':4.54,'·':2.62,'—':12.3};
+const adv=c=>{const k=c.charCodeAt(0);return k>32&&k<127?ADV[k-33]:c===' '?6:ADX[c]??12};
+const NOSTART=/[!%),.:;?\]}'"’”…、。」』~♡♥]/, NOEND=/[(\[{‘“「『]/;
+function lineCount(s){let n=1,x=0,prev='';for(const c of s){const w=adv(c);
+  if(x+w>PW&&c!==' '){if(/[.,、。]/.test(c)&&x<=PW){x+=w;prev=c;continue}
+    n++;x=(NOSTART.test(c)||NOEND.test(prev))&&prev!==' '?adv(prev):0}
+  x+=w;prev=c}return n}
+function sentences(s){const out=[];let a=0;const rx=/([.!?。！？…]+)[)"'”’」』♡♥~]*\s+/g;let m;
+  while(m=rx.exec(s)){if(/(\.{2,}|…)$/.test(m[1]))continue;if(m[1]==='.'&&/(^|\s)\d+$/.test(s.slice(a,m.index)))continue;out.push(s.slice(a,rx.lastIndex).trim());a=rx.lastIndex}
+  if(s.slice(a).trim())out.push(s.slice(a).trim());return out}
+function pageCount(paras){let page=0,y=0,end=0;for(const p of paras){for(let i=lineCount(p);i--;){if(y+LH>PH){page++;y=0}y+=LH;end=y}y+=AFTER}
+  return paras.length?Math.max(.1,Math.round((page+end/PH)*10)/10):0}
+
+/* ---------- 파일 읽기 ---------- */
+const u16=(d,o)=>d.getUint16(o,true),u32=(d,o)=>d.getUint32(o,true);
+async function unzip(buf){const d=new DataView(buf);let e=buf.byteLength-22;while(e>=0&&u32(d,e)!==0x06054b50)e--;if(e<0)throw Error('zip');
+  const files={};let p=u32(d,e+16);for(let i=u16(d,e+10);i--;){const nl=u16(d,p+28),name=new TextDecoder().decode(new Uint8Array(buf,p+46,nl));files[name]={m:u16(d,p+10),c:u32(d,p+20),o:u32(d,p+42)};p+=46+nl+u16(d,p+30)+u16(d,p+32)}
+  return async n=>{const f=files[n];if(!f)return null;const s=f.o+30+u16(d,f.o+26)+u16(d,f.o+28),raw=new Uint8Array(buf,s,f.c);
+    if(!f.m)return new TextDecoder().decode(raw);
+    return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text()}}
+const xml=s=>new DOMParser().parseFromString(s,'application/xml');
+const tags=(n,t)=>[...n.getElementsByTagNameNS('*',t)];
+const kids=(n,t)=>[...n.children].filter(x=>x.localName===t);
+
+async function readXlsx(buf){const get=await unzip(buf);
+  const text=n=>tags(n,'t').filter(t=>t.parentNode.localName!=='rPh').map(t=>t.textContent).join('');
+  const s=await get('xl/sharedStrings.xml'),ss=s?kids(xml(s).documentElement,'si').map(text):[];
+  const rel={};tags(xml(await get('xl/_rels/workbook.xml.rels')),'Relationship').forEach(r=>rel[r.getAttribute('Id')]=r.getAttribute('Target'));
+  const out=[];for(const sh of tags(xml(await get('xl/workbook.xml')),'sheet')){
+    const id=[...sh.attributes].find(a=>a.localName==='id'&&a.prefix)?.value;let t=rel[id]||'';t=t[0]==='/'?t.slice(1):'xl/'+t;
+    const src=await get(t);if(!src)continue;const rows=[];
+    for(const r of tags(xml(src),'row')){const ri=+r.getAttribute('r')-1||rows.length,row=[];kids(r,'c').forEach((c,k)=>{
+      const ref=(c.getAttribute('r')||'').replace(/\d/g,'');let ci=ref?[...ref].reduce((a,x)=>a*26+x.charCodeAt(0)-64,0)-1:k;
+      const v=kids(c,'v')[0]?.textContent,ty=c.getAttribute('t');row[ci]=ty==='s'?ss[+v]??'':ty==='inlineStr'?text(c):v??''});rows[ri]=row}
+    out.push({name:sh.getAttribute('name'),hidden:!!sh.getAttribute('state')&&sh.getAttribute('state')!=='visible',rows:Array.from(rows,r=>Array.from(r||[],x=>clean(x??'')))})}
+  return out}
+
+async function readDocx(buf){const get=await unzip(buf),src=await get('word/document.xml');if(!src)throw Error('docx');
+  const body=tags(xml(src),'body')[0];
+  const ptext=p=>{let s='';const walk=n=>{for(const c of n.children){const l=c.localName;if(l==='t')s+=c.textContent;else if(l==='tab'&&n.localName==='r')s+='\t';else if(l==='br'||l==='cr')s+='\n';else if(l==='noBreakHyphen')s+='-';else if(!/^(del|Fallback|pPr|rPr|txbxContent|tbl)$/.test(l))walk(c)}};walk(p);return s};
+  const parts=[];const go=n=>{for(const c of n.children){if(c.localName==='p'){const s=ptext(c);(parts.at(-1)?.lines||(parts.push({lines:[]}),parts.at(-1).lines)).push(clean(s).trim())}
+    else if(c.localName==='tbl')parts.push({rows:kids(c,'tr').map(r=>kids(r,'tc').map(tc=>tags(tc,'p').map(ptext).join('\n').trim()))});
+    else if(c.localName==='sdt')kids(c,'sdtContent').forEach(go)}};
+  go(body);return parts}
+const clean2=s=>s.replace(/\r\n?/g,'\n').split('\n').map(x=>x.trim());
+
+let pdfjs;
+const script=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('net'));document.head.append(s)});
+async function readPdf(buf){const base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+  if(!pdfjs){await script(base+'pdf.min.js');await script(base+'pdf.worker.min.js');pdfjs=window.pdfjsLib}
+  const doc=await pdfjs.getDocument({data:new Uint8Array(buf),isEvalSupported:false,useSystemFonts:true}).promise;
+  const pages=[];for(let i=1;i<=doc.numPages;i++){const c=await (await doc.getPage(i)).getTextContent();
+    const its=c.items.filter(t=>t.str).map(t=>({s:t.str,x:t.transform[4],y:t.transform[5],w:t.width,f:Math.hypot(t.transform[2],t.transform[3])||t.height||10}));
+    const solid=its.filter(t=>t.s.trim()).sort((a,b)=>b.y-a.y),rows=[];
+    for(const t of solid){const r=rows.find(r=>Math.abs(r.y-t.y)<.45*Math.max(r.f,t.f));if(r){r.its.push(t);r.f=Math.max(r.f,t.f)}else rows.push({y:t.y,f:t.f,its:[t]})}
+    for(const t of its)if(!t.s.trim()){const r=rows.find(r=>Math.abs(r.y-t.y)<.45*r.f);if(r&&t.w>=0)r.its.push({...t,s:' '})}
+    for(const r of rows){r.its.sort((a,b)=>a.x-b.x||a.w-b.w);const cells=[];let c=null;
+      for(const t of r.its){const gap=c?t.x-c.r:0;
+        if(t.s===' '){if(c){if(!/ $/.test(c.s))c.s+=' ';c.sp=t.x+t.w}continue}
+        if(!c||gap>1.25*r.f){c={s:t.s,x:t.x,r:t.x+t.w,f:t.f};cells.push(c)}
+        else{if(gap>.22*t.f&&!/ $/.test(c.s)&&!/^ /.test(t.s))c.s+=' ';c.s+=t.s;c.r=t.x+t.w}}
+      r.cells=cells}
+    rows.sort((a,b)=>b.y-a.y);pages.push(rows)}
+  return pages}
+
+/* ---------- 대사 찾기 ---------- */
+const ID=/^[A-Za-z가-힣]{0,3}[-_]?\d{1,4}[.)]?$/;
+const NUM=/^\s*([A-Za-z가-힣]{0,3}[-_]?\d{1,4})(?:[.)](?=\s)|(?=\s))\s*(\S[\s\S]*)$/;
+const NAME=/^([^:：\t\d"“'‘(\[][^:：\t"“]{0,18}?)\s*(?:\([^)]*\))?\s*[:：]\s*(\S[\s\S]*)$/;
+const NOTNAME=/^(장면|씬|scene|배경|시간|장소|bgm|se|sfx|효과음|지문|화면|자막|제목|참고|말투|분량|납기|마감|용도|톤|연기|https?|주의|안내|사용처)/i;
+const ENDS=/[.!?…。！？]["'”’)」]*$/;
+const secName=s=>s.length<=30?(/^(.{1,20}?)\s*대사(?:\s|$|[:：])/.exec(s)||[])[1]||'':'';
+const mk=(t,o={})=>({t,on:true,spk:'',id:'',why:'',doubt:false,br:false,...o});
+const off=(t,why,o={})=>mk(t,{on:false,why,...o});
+
+function textItems(lines){
+  let full=lines.filter(x=>x),n=full.length;if(!n)return[];
+  // 번호 뒤가 대부분 탭이면 탭이 있는 줄만 번호 줄로 본다
+  const tabbed=full.filter(l=>NUM.test(l)&&/^\s*\S+\t/.test(l)).length>full.filter(l=>NUM.test(l)).length*.5;
+  const num=l=>tabbed&&!/^\s*\S+\t/.test(l)?null:NUM.exec(l),nums=full.map(num).filter(Boolean);
+  if(nums.length>=3&&nums.length>=n*.35){
+    if(nums.filter(m=>m[2].includes('\t')).length>nums.length*.5)return tableItems(nums.map(m=>[m[1],...m[2].split('\t').map(x=>x.trim())]));
+    const named=nums.filter(m=>{const k=NAME.exec(m[2]);return k&&!NOTNAME.test(k[1])}).length>nums.length*.5;
+    let sec='',blank=true,last=null;const out=[];
+    for(const l of lines){if(!l){blank=true;continue}const m=num(l);
+      if(m){let t=m[2],s=sec;const k=named&&NAME.exec(t);if(k){s=k[1];t=k[2]}last=mk(t,{id:m[1],spk:s});out.push(last)}
+      else{const s=secName(l);if(s)sec=s;out.push(off(l,'번호 없는 글',{doubt:!s&&!blank&&last&&l.length<40&&out.length>8&&out.at(-1)===last}))}
+      blank=false}
+    return out}
+  lines=lines.flatMap(l=>l.split('\n').map(x=>x.trim()));full=lines.filter(x=>x);n=full.length;
+  const nm=full.map(l=>NAME.exec(l)).filter(m=>m&&!NOTNAME.test(m[1])),freq={};nm.forEach(m=>freq[m[1]]=(freq[m[1]]||0)+1);
+  if(nm.length>=3&&nm.length>=n*.25&&Math.max(...Object.values(freq))>1){
+    let cur=null,blank=true;const out=[];
+    for(const l of lines){if(!l){blank=true;continue}const m=NAME.exec(l);
+      if(m&&!NOTNAME.test(m[1])){cur=m[1];out.push(mk(m[2],{spk:cur}))}
+      else if(m||blank||!cur||/^[(\[<【※#*]/.test(l)){out.push(off(l,'지문으로 보여요',{doubt:true}));cur=null}
+      else out.push(mk(l,{spk:cur,br:true}));
+      blank=false}
+    return out}
+  const rep={};full.forEach(l=>{if(l.length<=12&&!ENDS.test(l))rep[l]=(rep[l]||0)+1});
+  const names=new Set(Object.keys(rep).filter(k=>rep[k]>=3));
+  if(names.size>=2){let cur='',blank=true;const out=[];
+    for(const l of lines){if(!l){blank=true;continue}if(names.has(l)){cur=l;out.push(off(l,'캐릭터 이름'));blank=true;continue}
+      out.push(cur&&!/^[\[<【※#]/.test(l)?mk(l,{spk:cur,br:!blank}):off(l,'지문으로 보여요',{doubt:true}));blank=false}
+    return out}
+  let blank=true;const out=[];lines.forEach((l,i)=>{if(!l){blank=true;return}
+    if(/^[\[(<【].*[\])>】]$/.test(l)||/^[※*#]/.test(l)||/^(BGM|SE|SFX|자막|화면|장면|씬|S#)(\s|\d|[:：])/i.test(l))out.push(off(l,'지문이나 메모로 보여요',{doubt:true}));
+    else out.push(mk(l,{br:!blank}));blank=false});
+  const f=out[0];if(f?.on&&out.length>3&&f.t.length<=30&&!ENDS.test(f.t)&&!out[1].br){f.doubt=true;f.why='제목일 수 있어요'}
+  return out}
+
+const HX={dial:/대사|대본|스크립트|^text$|script|dialog|line|내용/i,spk:/이름|캐릭|화자|배역|speaker|character|(^|_)name/i,voice:/voice|음성|목소리|보이스|녹음 ?파일/i};
+const HEAD=/^(no\.?|번호|id|대사|대본|스크립트|text|script|dialog(ue)?|line|내용|이름|캐릭터( ?이름)?|캐릭터명|화자|배역|speaker|character|name|\w*_name|name_\w+|voice|음성|비고|메모|연기 ?(방향|톤|지시)?|bgm|liking)$/i;
+const letter=i=>{let s='';for(i++;i;i=(i-1)/26|0)s=String.fromCharCode(65+(i-1)%26)+s;return s};
+function roles(rows){const w=Math.max(0,...rows.map(r=>r.length));let head=-1;
+  rows.slice(0,12).forEach((r,i)=>{if(r.filter(c=>HEAD.test((c||'').trim())).length>=2)head=i});
+  const data=rows.slice(head+1),label=[],st=[];
+  for(let c=0;c<w;c++){label[c]=rows.slice(0,head+1).map(r=>r[c]||'').filter(Boolean).join(' ');
+    const v=data.map(r=>(r[c]||'').trim()).filter(Boolean);
+    st[c]={n:v.length,h:v.reduce((a,x)=>a+han(x),0),len:v.reduce((a,x)=>a+x.length,0),d:new Set(v).size,ids:v.filter(x=>ID.test(x)||/^-?[\d.]+$/.test(x)).length,path:v.filter(x=>/^[\w.\-/]+$/.test(x)).length}}
+  const code=c=>(rows[head]?.[c]||'').trim();
+  let dial=-1,best=0;const any=st.some(s=>s.h);
+  st.forEach((s,c)=>{let k=any?s.h:s.len;if(/비고|메모|연기|설명|지문|디렉|note|direction|desc/i.test(label[c]))k*=.25;if(HX.dial.test(code(c)))k*=2.5;if(k>best){best=k;dial=c}});
+  let spk=-1,sb=1.4;const N=Math.max(1,data.filter(r=>(r[dial]||'').trim()).length);
+  st.forEach((s,c)=>{if(c===dial||!s.n)return;let k=0;if(HX.spk.test(label[c]))k+=2;if(HX.spk.test(code(c)))k+=1;
+    if(s.d<s.n*.6&&s.n>=N*.7&&s.len/s.n<=10&&s.h)k+=1.5;if(s.path>s.n*.7)k-=3;if(s.len/s.n>18)k-=2;if(/image|이미지|파일/i.test(code(c)))k-=3;if(k>sb){sb=k;spk=c}});
+  let voice=-1;st.forEach((s,c)=>{if(c!==dial&&c!==spk&&s.n&&(HX.voice.test(code(c))||(HX.voice.test(label[c])&&s.path>s.n*.7)))voice=c});
+  let fill=-1;if(spk<0)st.forEach((s,c)=>{if(c<dial&&s.d>=2&&s.n<N*.5&&s.h&&s.len/s.n<=12)fill=c});
+  const id=st.findIndex((s,c)=>c!==dial&&c!==spk&&s.n>=N*.7&&s.ids>s.n*.8&&s.d>s.n*.8);
+  return{head,dial,spk,voice,fill,id,w,label}}
+function tableItems(rows,ov={},tag=''){const r=roles(rows),dial=ov.dial??r.dial,spk=ov.spk??r.spk,voice=ov.voice??r.voice;if(dial<0)return[];
+  const key=v=>v.replace(/\d+/g,'#'),none=v=>!v||/^(-1|0|x|없음|none|null|-)$/i.test(v),map={};
+  const data=rows.map((x,i)=>({x,i})).slice(r.head+1);
+  if(voice>=0&&spk>=0)for(const {x} of data){const v=(x[voice]||'').trim(),s=(x[spk]||'').trim();if(!none(v)&&!none(s)){const m=map[key(v)]??={};m[s]=(m[s]||0)+1}}
+  const out=[];let carry='';
+  for(const {x,i} of data){if(r.fill>=0&&ov.spk===undefined&&(x[r.fill]||'').trim())carry=x[r.fill].trim();
+    const t=x[dial]||'';if(!t.trim())continue;let s=spk>=0?(x[spk]||'').trim():carry;const v=voice>=0?(x[voice]||'').trim():null;
+    if(none(s)){const m=v&&map[key(v)];s=m?Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0]:''}
+    out.push(mk(t,{spk:s,id:r.id>=0&&(x[r.id]||'').trim()||tag+(i+1)+'행',...(v!==null&&none(v)?{on:false,why:'음성 표시 없음',mute:true}:{})}))}
+  return out}
+
+const joint=(a,sp)=>sp||/[.,!?…]$/.test(a)?' ':CUT;
+function cutMark(it){const i=it.t.indexOf(CUT);
+  if(i>=0){it.cut=true;if(it.on){it.doubt=true;it.why=`"${it.t.slice(Math.max(0,i-6),i)} / ${it.t.slice(i+1,i+7)}" 사이에 띄어쓰기가 있나요?`}}
+  else if(it.cut){it.cut=false;it.why='';it.ok=true}
+  return it}
+function pdfItems(pages){
+  const cut={};if(pages.length>2)pages.forEach(p=>new Set([p[0],p.at(-1)]).forEach(r=>{if(r){const k=r.cells.map(c=>c.s).join(' ').replace(/\d+/g,'#').trim();cut[k]=(cut[k]||0)+1}}));
+  const rows=pages.flatMap((p,pi)=>p.filter(r=>{const s=r.cells.map(c=>c.s).join(' ').trim();return!(/^[-–]?\s*\d{1,3}\s*([-–]|\/\s*\d+)?$/.test(s)&&(r===p[0]||r===p.at(-1)))&&!(cut[s.replace(/\d+/g,'#')]>=Math.max(3,pages.length*.6))}).map(r=>({...r,p:pi})));
+  const isNum=r=>r.cells.length>1&&ID.test(r.cells[0].s.trim());
+  if(rows.filter(isNum).length>=3&&rows.filter(isNum).length>=rows.length*.3){
+    const xs=[];rows.filter(isNum).forEach(r=>r.cells.forEach(c=>{const k=xs.find(k=>Math.abs(k.x-c.x)<14);k?k.n++:xs.push({x:c.x,n:1})}));xs.sort((a,b)=>a.x-b.x);
+    const col=c=>xs.reduce((b,k,i)=>Math.abs(k.x-c.x)<Math.abs(xs[b].x-c.x)?i:b,0),grid=[];
+    const recs=rows.map(r=>{if(!isNum(r))return{r};const g=xs.map(()=>'');r.cells.forEach(c=>{const k=col(c);g[k]=(g[k]?g[k]+' ':'')+c.s.trim()});grid.push(g);return{r,g}});
+    const ro=roles(grid),X=xs[ro.dial].x,out=[];let last=null,sec='';
+    const edge=Math.max(...rows.flatMap(r=>r.cells.filter(c=>Math.abs(c.x-X)<14).map(c=>c.r)));
+    for(const {r,g} of recs){
+      if(g){if(!g[ro.dial]){last=null;continue}const c=r.cells.find(c=>col(c)===ro.dial);last={it:mk(g[ro.dial],{id:g[0],spk:ro.spk>=0?g[ro.spk]:sec}),r,c};out.push(last.it);continue}
+      const c=r.cells.find(c=>Math.abs(c.x-X)<5);
+      if(c&&last&&last.r.p===r.p&&last.r.y-r.y<2.3*c.f&&Math.abs(c.f-last.c.f)<1&&r.cells[0].x>xs[0].x+14){
+        last.it.t+=joint(last.it.t,/ $/.test(last.c.s))+c.s.trim();last.r=r;last.c=c;continue}
+      if(last&&last.r.p===r.p&&last.r.y-r.y<2.3*r.f&&r.cells.every(c=>c.x>X+14))continue;
+      const s=r.cells.map(c=>c.s.trim()).join(' '),k=secName(s);if(k)sec=k;out.push(off(s,'번호 없는 글'));last=null}
+    return out.map(cutMark)}
+  const R=Math.max(0,...rows.map(r=>r.cells.at(-1).r)),lines=[];let pr=null;
+  for(const r of rows){const s=r.cells.map(c=>c.s).join('\t'),sp=/ $/.test(s),t=s.trim();
+    if(pr){const same=pr.p===r.p,dy=pr.y-r.y,fullw=R-pr.cells.at(-1).r<1.7*r.f,prev=lines.at(-1);
+      if(fullw&&(same?dy<2.05*r.f:!ENDS.test(prev))){lines[lines.length-1]=prev+joint(prev,pr.sp)+t;r.sp=sp;pr=r;continue}
+      if(same?dy>2.55*r.f:ENDS.test(prev))lines.push('')}
+    lines.push(t);r.sp=sp;pr=r}
+  return textItems(lines).map(cutMark)}
+
+/* ---------- 상태 ---------- */
+const ROUTES=[['kmong','크몽/개인외주','띄어쓰기·기호 포함'],['crepe','크레페 글자수당','띄어쓰기 제외, 기호 포함'],['page','크레페 장수당','워드 12pt, 문장마다 엔터']];
+const FORMS=[['mine','내 분량만 있음','전부 세요'],['full','통대본','내 캐릭터만 골라요']];
+let route='kmong',form='mine',items=[],src=null,picked=new Set,tab='all',limit=150,ov={},skip=new Set,opt={paren:false,mute:false},editing=-1,dl=null;
+try{route=ROUTES.some(r=>r[0]===localStorage.route)?localStorage.route:route}catch{}
+const noSp=()=>route==='crepe';
+const val=it=>{let s=flat(it.t);return opt.paren?paren(s):s};
+const live=it=>it.on||(it.mute&&opt.mute&&!it.hand);
+const use=it=>live(it)&&(form==='mine'||picked.has(it.spk));
+
+function tally(){const by=new Map;let total={n:0,lines:0,paras:[]},prev=-9;
+  const add=(g,s,br,sp)=>{g.lines++;g.n+=size(s,noSp())+(br&&!noSp()?1:0);if(br&&g.paras.length)g.paras[g.paras.length-1]+=' '+s;else g.paras.push(s)};
+  items.forEach((it,i)=>{if(!use(it))return;const s=val(it);if(!s)return;const br=it.br&&prev===i-1&&items[i-1].spk===it.spk;prev=i;
+    if(!by.has(it.spk))by.set(it.spk,{n:0,lines:0,paras:[]});add(by.get(it.spk),s,br);add(total,s,br)});
+  if(route==='page')for(const g of [...by.values(),total]){g.paras=g.paras.flatMap(sentences);g.n=pageCount(g.paras)}
+  return{by:[...by],total}}
+const unit=n=>route==='page'?n.toFixed(1)+'장':fmt(n)+'자';
+const basis=()=>({page:'A4, 맑은 고딕 12pt, 문장마다 엔터',crepe:'띄어쓰기 제외, 기호 포함'})[route]||'띄어쓰기·기호 포함';
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+
+function pick(box,list,cur,fn){box.replaceChildren(...list.map(([id,b,s])=>{const e=el('button',{type:'button',onclick:()=>fn(id)},el('b',{textContent:b}),el('span',{textContent:s}));e.setAttribute('aria-pressed',id===cur);return e}))}
+function chip(text,on,fn){const e=el('button',{type:'button',textContent:text,onclick:fn});e.setAttribute('aria-pressed',on);return e}
+
+function draw(){
+  pick($('route'),ROUTES,route,v=>{route=v;try{localStorage.route=v}catch{}draw()});
+  pick($('form'),FORMS,form,v=>{form=v;draw()});
+  $('cast').hidden=form!=='full';
+  const cast={};items.forEach(it=>{if(it.spk)cast[it.spk]=(cast[it.spk]||0)+(live(it)?1:0)});
+  picked.forEach(p=>cast[p]??=0);
+  $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.':'캐릭터 이름을 찾지 못했어요. 확인 목록 아래에서 줄마다 이름을 지정할 수 있어요.';
+  $('chips').replaceChildren(...Object.entries(cast).filter(([k,n])=>n||picked.has(k)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>chip(`${k} ${n}줄`,picked.has(k),()=>{picked.has(k)?picked.delete(k):picked.add(k);draw()})));
+  const {by,total}=tally();
+  $('big').textContent=unit(total.n);
+  $('basis').textContent=items.length?(form==='full'&&!picked.size?'대본 형식에서 내 캐릭터를 골라 주세요.':`${total.lines}줄 · ${basis()}`):basis();
+  $('who').replaceChildren(...(by.length>1?by.map(([k,g])=>el('li',{},el('span',{textContent:`${k||'이름 없음'} ${g.lines}줄`}),el('span',{textContent:unit(g.n)}))):[]));
+  $('docx').hidden=!(dl&&route==='page'&&total.lines);
+  drawCols();drawList()}
+
+function drawCols(){const t=src?.sheets;$('cols').hidden=$('sheets').hidden=true;if(!t)return;
+  const main=t.find((s,i)=>!skip.has(i)&&s.rows.length)||t[0];if(!main)return;const r=roles(main.rows);
+  $('cols').hidden=false;$('cols').replaceChildren(...[['dial','대사 열'],['spk','캐릭터 열'],['voice','음성 열']].map(([k,l])=>{
+    const s=el('select',{id:'col-'+k,onchange:e=>{ov[k]=+e.target.value;build()}});
+    if(k!=='dial')s.append(new Option('없음',-1));for(let c=0;c<r.w;c++)s.append(new Option(letter(c)+'열 '+(main.rows[r.head]?.[c]||'').slice(0,12),c));
+    s.value=ov[k]??r[k];return el('label',{},l,s)}));
+  if(t.length>1){$('sheets').hidden=false;$('sheets').replaceChildren(el('span',{className:'soft',textContent:'셀 시트'}),...t.map((s,i)=>chip(s.name,!skip.has(i),()=>{skip.has(i)?skip.delete(i):skip.add(i);build()})))}}
+
+function drawList(){$('check').hidden=!items.length;if(!items.length)return;
+  const scope=items.map((it,i)=>({it,i})).filter(({it})=>form==='mine'||!picked.size||picked.has(it.spk)||(!it.spk&&it.doubt));
+  const sets={doubt:scope.filter(x=>x.it.doubt&&!x.it.ok),on:scope.filter(x=>use(x.it)),off:scope.filter(x=>!live(x.it)),all:scope};
+  if(tab==='doubt'&&!sets.doubt.length)tab='on';
+  $('tabs').replaceChildren(...[['doubt','확인 필요'],['on','세는 줄'],['off','뺀 줄'],['all','전체']].filter(([k])=>k!=='doubt'||sets.doubt.length).map(([k,l])=>chip(`${l} ${sets[k].length}`,tab===k,()=>{tab=k;limit=150;drawList()})));
+  const pn=items.filter(it=>live(it)&&/[(（]/.test(it.t)).length,mn=items.filter(it=>it.mute).length,b=[];
+  const box=(k,l)=>{const c=el('input',{type:'checkbox',id:'opt-'+k,checked:opt[k],onchange:e=>{opt[k]=e.target.checked;draw()}});return el('label',{className:'chk'},c,el('span',{textContent:l}))};
+  if(pn)b.push(box('paren',`괄호 안 글은 빼기 (${pn}줄)`));if(mn)b.push(box('mute',`음성 표시가 없는 ${mn}줄도 세기`));$('bulk').replaceChildren(...b);
+  const L=sets[tab];$('list').replaceChildren(...L.slice(0,limit).map(({it,i})=>{
+    const on=live(it),li=el('li',{className:on?'':'off'}),c=el('input',{type:'checkbox',id:'ln-'+i,checked:on,onchange:e=>{it.on=e.target.checked;it.hand=true;it.ok=true;draw()}});c.setAttribute('aria-label',`${i+1}번째 줄 세기`);
+    li.append(c);
+    if(editing===i){const ta=el('textarea',{id:'ed-'+i,value:it.t.replaceAll(CUT,''),rows:3});li.append(ta,el('button',{type:'button',textContent:'저장',onclick:()=>{it.t=ta.value;cutMark(it);it.ok=true;editing=-1;draw()}}))}
+    else li.append(el('span',{className:'t',textContent:it.t.replaceAll(CUT,'')}),el('span',{className:'n',textContent:size(val(it),noSp())+'자'}));
+    li.append(el('span',{className:'m'},[i+1+'번째',it.id,it.spk].filter(Boolean).join(' · '),it.why?el('span',{className:'why',textContent:' · '+it.why}):''));
+    if(it.cut&&on&&editing!==i)li.append(el('div',{className:'row fix'},...[['띄우기',' '],['붙이기','']].map(([l,c])=>el('button',{type:'button',textContent:l,onclick:()=>{it.t=it.t.replace(CUT,c);cutMark(it);draw()}}))));
+    if(editing!==i)li.append(el('button',{type:'button',textContent:'고치기',onclick:()=>{editing=i;drawList();$('ed-'+i).focus()}}));
+    return li}));
+  $('more').hidden=L.length<=limit}
+
+function build(){if(!src)return;editing=-1;
+  if(src.sheets){const m=src.sheets.length>1;items=src.sheets.flatMap((s,i)=>skip.has(i)?[]:tableItems(s.rows,ov,m?s.name+' ':''))}
+  else if(src.parts){const w=p=>p.rows?p.rows.flat().reduce((a,x)=>a+han(x),0):p.lines.reduce((a,x)=>a+han(x),0);
+    const T=src.parts.filter(p=>p.rows).reduce((a,p)=>a+w(p),0),P=src.parts.filter(p=>p.lines).reduce((a,p)=>a+w(p),0);
+    if(T>P)items=src.parts.flatMap(p=>p.rows?tableItems(p.rows):p.lines.filter(x=>x).map(x=>off(x,'표 밖의 글')));
+    else items=textItems(src.parts.flatMap(p=>p.lines||['']))}
+  else if(src.pages)items=pdfItems(src.pages);
+  else items=textItems(src.lines);
+  const names=new Set(items.map(i=>i.spk));picked=new Set([...picked].filter(p=>names.has(p)));
+  tab=items.some(i=>i.doubt)?'doubt':'on';limit=150;draw()}
+function say(t,err){$('msg').textContent=t;$('msg').className=err?'err':''}
+function load(s,name){src=s;ov={};picked=new Set;opt={paren:false,mute:false};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
+  if(!items.some(i=>i.on))say('셀 대사를 찾지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true);
+  else say(`${name}에서 대사 ${items.filter(i=>i.on).length}줄을 찾았어요.`)}
+
+function sheetFromText(t,sep){const R=[];let row=[],f='',q=false;t=t.replace(/\r\n?/g,'\n');for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}else if(c==='"'&&!f)q=true;else if(c===sep){row.push(f);f=''}else if(c==='\n'){row.push(f);R.push(row);row=[];f=''}else f+=c}
+  row.push(f);R.push(row);return R}
+function decode(buf){const b=new Uint8Array(buf);if(b[0]===255&&b[1]===254)return new TextDecoder('utf-16le').decode(buf);if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be').decode(buf);
+  try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{return new TextDecoder('euc-kr').decode(buf)}}
+async function open(file){if(!file)return;const ext=file.name.split('.').pop().toLowerCase();say('읽는 중이에요.');
+  if(/^hwpx?$/.test(ext))return say('한글 파일은 아직 읽지 못해요. PDF로 저장하거나 대사를 붙여넣어 주세요.',true);
+  if(/^(doc|xls)$/.test(ext))return say(`옛날 형식이에요. ${ext}x로 다시 저장해서 넣어 주세요.`,true);
+  try{const buf=await file.arrayBuffer();
+    if(/^xls[xm]$/.test(ext))load({sheets:await readXlsx(buf)},file.name);
+    else if(ext==='docx')load({parts:await readDocx(buf)},file.name);
+    else if(ext==='pdf'){const pages=await readPdf(buf);if(!pages.flat().length)return say('글자가 없는 PDF예요. 스캔한 파일이나 사진은 셀 수 없어요.',true);load({pages},file.name)}
+    else if(/^(csv|tsv)$/.test(ext))load({sheets:[{name:file.name,rows:sheetFromText(decode(buf),ext==='csv'?',':'\t')}]},file.name);
+    else if(ext==='txt')load({lines:clean2(decode(buf))},file.name);
+    else say('워드, PDF, 엑셀, 텍스트 파일만 읽을 수 있어요.',true)}
+  catch(e){console.error(e.message);say(e.message==='net'?'PDF를 읽는 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 넣어 주세요.':/password/i.test(e.name+e.message)||e.message==='zip'?'파일을 열 수 없어요. 암호가 걸려 있다면 풀어서 다시 저장해 주세요.':'파일을 읽지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true)}}
+
+/* ---------- 워드 저장 ---------- */
+function crc(b){let c=~0;for(const x of b){c^=x;for(let k=8;k--;)c=c>>>1^(c&1?0xedb88320:0)}return~c>>>0}
+function zip(files){const te=new TextEncoder,parts=[],cen=[];let o=0;for(const [n,s] of files){const nb=te.encode(n),b=te.encode(s),h=new DataView(new ArrayBuffer(30)),c=new DataView(new ArrayBuffer(46)),k=crc(b);
+  h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(12,33,true);h.setUint32(14,k,true);h.setUint32(18,b.length,true);h.setUint32(22,b.length,true);h.setUint16(26,nb.length,true);
+  c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(14,33,true);c.setUint32(16,k,true);c.setUint32(20,b.length,true);c.setUint32(24,b.length,true);c.setUint16(28,nb.length,true);c.setUint32(42,o,true);
+  parts.push(h.buffer,nb,b);cen.push(c.buffer,nb);o+=30+nb.length+b.length}
+  const cl=cen.reduce((a,x)=>a+x.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,cl,true);e.setUint32(16,o,true);
+  return new Blob([...parts,...cen,e.buffer])}
+function makeDocx(paras){const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"',H='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',esc=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'})[c]).replace(/[\u0000-\u0008\u000b-\u001f]/g,'');
+  const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',P='http://schemas.openxmlformats.org/package/2006/',M='application/vnd.openxmlformats-officedocument.wordprocessingml.';
+  return zip([['[Content_Types].xml',`${H}<Types xmlns="${P}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="${M}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${M}styles+xml"/><Override PartName="/word/settings.xml" ContentType="${M}settings+xml"/></Types>`],
+  ['_rels/.rels',`${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="word/document.xml"/></Relationships>`],
+  ['word/_rels/document.xml.rels',`${H}<Relationships xmlns="${P}relationships"><Relationship Id="rId1" Type="${R}/styles" Target="styles.xml"/><Relationship Id="rId2" Type="${R}/settings" Target="settings.xml"/></Relationships>`],
+  ['word/styles.xml',`${H}<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="맑은 고딕" w:eastAsia="맑은 고딕" w:hAnsi="맑은 고딕"/><w:kern w:val="2"/><w:sz w:val="24"/><w:szCs w:val="24"/><w:lang w:val="en-US" w:eastAsia="ko-KR"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="160"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="a"><w:name w:val="Normal"/><w:pPr><w:widowControl w:val="0"/><w:wordWrap w:val="0"/><w:autoSpaceDE w:val="0"/><w:autoSpaceDN w:val="0"/></w:pPr></w:style></w:styles>`],
+  ['word/settings.xml',`${H}<w:settings ${W}><w:compat><w:spaceForUL/><w:balanceSingleByteDoubleByteWidth/><w:doNotLeaveBackslashAlone/><w:ulTrailSpace/><w:doNotExpandShiftReturn/><w:adjustLineHeightInTable/><w:useFELayout/><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`],
+  ['word/document.xml',`${H}<w:document ${W}><w:body>${paras.map(p=>`<w:p><w:r><w:rPr><w:rFonts w:hint="eastAsia"/></w:rPr><w:t xml:space="preserve">${esc(p)}</w:t></w:r></w:p>`).join('')}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1701" w:right="1440" w:bottom="1440" w:left="1440" w:header="851" w:footer="992" w:gutter="0"/><w:cols w:space="425"/><w:docGrid w:linePitch="360"/></w:sectPr></w:body></w:document>`]])}
+
+/* ---------- 버튼 ---------- */
+const note=t=>{$('outmsg').textContent=t;clearTimeout(note.t);note.t=setTimeout(()=>$('outmsg').textContent='',5000)};
+$('file').onchange=e=>{$('paste').value='';open(e.target.files[0]);e.target.value=''};
+const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0])open(e.dataTransfer.files[0])};
+let htmlRows=null;
+$('paste').onpaste=e=>{const h=e.clipboardData?.getData('text/html')||'';htmlRows=null;if(/<table/i.test(h)&&!$('paste').value){const d=new DOMParser().parseFromString(h,'text/html');d.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
+  const tb=d.querySelector('table');if(tb)htmlRows=[...tb.rows].map(r=>[...r.cells].flatMap(c=>[clean(c.textContent),...Array(Math.max(0,c.colSpan-1)).fill('')]))}};
+$('paste').oninput=()=>{const t=$('paste').value;if(!t.trim()){src=null;items=[];say('');draw();return}
+  if(htmlRows){const r=htmlRows;htmlRows=null;return load({sheets:[{name:'붙여넣은 표',rows:r}]},'붙여넣은 표')}
+  load({lines:clean2(t)},'붙여넣은 글')};
+$('demo').onclick=()=>{$('paste').value='하루: 오늘 녹음 끝나면 떡볶이 먹으러 갈래?\n민서: 좋아! 대신 매운맛은 안 돼.\n하루: 약속할게. 진짜 하나도 안 매운 걸로!\n(문이 열리는 소리)\n민서: 어, 벌써 시작하나 봐.';$('paste').oninput();say('예시 대본이에요. 비우기를 누르면 지워져요.')};
+$('clear').onclick=()=>{$('paste').value='';src=null;items=[];picked=new Set;say('');draw()};
+$('addname').onclick=()=>{const q=$('myname').value.trim();if(!q)return;const k=s=>s.replace(/\s/g,'').toLowerCase(),hit=[...new Set(items.map(i=>i.spk))].filter(s=>s&&k(s).includes(k(q)));
+  if(hit.length)hit.forEach(h=>picked.add(h));$('myname').value='';draw();if(!hit.length)$('castmsg').textContent=`"${q}" 이름이 적힌 대사를 찾지 못했어요.`};
+$('myname').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('addname').click()};
+$('more').onclick=()=>{limit+=300;drawList()};$('reset').onclick=()=>{opt={paren:false,mute:false};build()};
+$('assign').onclick=()=>{const a=+$('from').value,b=+$('to').value||a,n=$('asname').value.trim();if(!a||!n)return;items.slice(a-1,b).forEach(i=>i.spk=n);draw()};
+$('copy').onclick=async()=>{const {by,total}=tally(),r=ROUTES.find(r=>r[0]===route)[1];
+  const t=[`[${r}] ${basis()}`,...(by.length>1?by.map(([k,g])=>`${k||'이름 없음'} ${g.lines}줄 · ${unit(g.n)}`):[]),`합계 ${total.lines}줄 · ${unit(total.n)}`].join('\n');
+  try{await navigator.clipboard.writeText(t);note('복사했어요.')}catch{note('복사하지 못했어요. 결과를 길게 눌러 복사해 주세요.')}};
+$('docx').onclick=async()=>{try{await dl.save({filename:'장수 확인.docx',data:makeDocx(tally().total.paras)});note('저장했어요.')}catch(e){note(e.code==='declined'?'저장을 취소했어요.':'여기서는 저장할 수 없어요. PC 브라우저에서 열어 주세요.')}};
+const start=s=>{if(ROUTES.some(r=>r[0]===s?.route))route=s.route;if(s?.form)form=s.form;draw()};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({route,form}));hot?.ready?hot.ready(start):start(hot?.data);
+window.claude?.use?.('downloads').then(d=>{dl=d;draw()}).catch(()=>{});
+// Claude 밖에서 파일로 열었을 때는 브라우저의 보통 다운로드를 쓴다
+if(!window.claude){dl={save:async({filename,data})=>{const u=URL.createObjectURL(data),a=el('a',{href:u,download:filename});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),10000)}};draw()}
+// PC 앱 설치:파일이나 프로그램 권한은 쓰지 않는다
+function appIcon(){const c=el('canvas',{width:256,height:256}),g=c.getContext('2d');g.fillStyle='#c42d1a';g.fillRect(0,0,256,256);g.fillStyle='#fff';g.font='900 170px "Malgun Gothic",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('자',128,136);return c.toDataURL('image/png')}
+window.claude?.use?.('desktop').then(async d=>{if(!d)return;if(d.app){d.app.dock.setIcon(appIcon()).catch(()=>{});return}
+  const b=$('install'),show=s=>{b.hidden=s!=='available';if(s==='installed')say('앱을 설치했어요. 시작 메뉴에서 "녹음 대본 글자수"를 찾아 여세요.')};
+  b.hidden=await d.install?.state()!=='available';b.onclick=()=>d.install.request().then(s=>{if(s==='failed')say('설치하지 못했어요. 잠시 뒤 다시 눌러 주세요.',true);else if(s!=='cancelled')show(s)}).catch(()=>say('여기서는 설치할 수 없어요.',true))}).catch(()=>{});
+}
+</script></body></html>
