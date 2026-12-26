@@ -101,7 +101,14 @@ const CUT='\ue000'; // PDF에서 줄이 나뉘어 띄어쓰기가 있었는지 �
 const clean=s=>s.replace(/[\ue000\u200b\ufeff\u2060]/g,'').replace(/\r\n?|\u2028|\u000b/g,'\n').replace(/^\s*\n|\n\s*$/g,'');
 // 대사 안 줄바꿈은 띄어쓰기 1자, 빈 줄은 세지 않는다
 const flat=s=>clean(s).replace(/[ \t]*\n(?:[ \t]*\n)+[ \t]*/g,'').replace(/[ \t]*\n[ \t]*/g,' ');
-const paren=s=>s.replace(/\([^()]*\)|（[^（）]*）/g,'').trim();
+// 괄호 안 글 가운데 drop이 참인 것만 뺀다. 앞뒤 띄어쓰기가 겹치지 않게 한 칸만 남긴다
+const PAREN=/\(([^()]*)\)|（([^（）]*)）/g;
+const paren=(s,drop=()=>true)=>{const r=s.replace(PAREN,(m,a,b)=>drop((a??b).trim())?'\ue001':m);return r===s?s:r.replace(/(^|\s)(?:\ue001\s*)+/g,'$1').replace(/\ue001/g,'').trim()};
+// (한숨), (침음)처럼 호흡·감정·말투를 적은 것. 문장으로 끝나면 속마음 대사로 본다
+const CUEWORD='침음|한숨|탄식|신음|숨소리|호흡|들숨|날숨|심호흡|헐떡임?|웃음|웃음소리|미소|폭소|실소|비웃음|코웃음|쓴웃음|헛웃음|눈웃음|울음|흐느낌|훌쩍|훌쩍임|울먹|울먹임|오열|비명|기침|헛기침|재채기|하품|침묵|정적|놀람|놀라서|당황|당황함|분노|화남|화나서|짜증|슬픔|기쁨|진지|다급|다급함|차분|속삭임|속삭이듯|중얼|중얼거림|감탄|콧노래|혀 ?차기|혀 ?차는 소리|침 ?삼킴|숨 ?들이마심|숨 ?들이쉼|숨 ?내쉼|울컥|피식|머뭇|머뭇거림|망설임|긴장|떨림|sighs?|laughs?|gasps?|pause';
+const CUE1=new RegExp(`^(?:\\S{1,6}\\s?){0,2}(?:${CUEWORD})$`,'i'),CUE2=/(?:며|면서|듯|듯이|하게|스럽게|목소리로|말투로|톤으로|표정으로|소리|톤)$/;
+const CUE3=/^(?:사이|텀|독백|속마음|방백|내레이션|나레이션|na|n|e|v\.?o\.?|off|전화|무전|에코|회상)$/i;
+const isCue=c=>!c||c.length<=20&&!/[.!?…~]$/.test(c)&&(CUE1.test(c)||CUE2.test(c)||CUE3.test(c));
 const size=(s,noSpace)=>[...(noSpace?s.replace(/\s/g,''):s)].length;
 
 /* ---------- 장수: 워드 새 문서(A4, 기본 여백, 맑은 고딕 12pt)에서 잰 값 ---------- */
@@ -182,7 +189,26 @@ const secName=s=>s.length<=30?(/^(.{1,20}?)\s*대사(?:\s|$|[:：])/.exec(s)||[]
 const mk=(t,o={})=>({t,on:true,spk:'',id:'',why:'',doubt:false,br:false,...o});
 const off=(t,why,o={})=>mk(t,{on:false,why,...o});
 
+// "이름 대사"처럼 콜론 없이 이름만 앞에 적힌 대본: 줄 맨 앞에서 되풀이되는 단어를 이름으로 본다
+const LEAD=/^([^\s\d.,!?…~:：;"'“”‘’()[\]{}<>【】「」『』※#*\/-][^\s.,!?…~:：;"'“”‘’()[\]{}<>【】「」『』]{0,13})(?:\([^)]*\))?[ \t]+(\S[\s\S]*)$/;
+const SCENE=/^(씬|scene|장면|s#|막|챕터|chapter|ep|에피소드)\s*[#.\-]?\s*\d+/i;
+const NOLEAD=/^(bgm|se|sfx|효과음|지문|화면|자막|장소|시간|배경|네|예|응|아|어|오|음|자|와|우와|야|그|이|저|나|너|내|네가|내가|난|넌|나는|너는|나도|우리|우린|저는|제가|그래|그럼|그런데|근데|그리고|그래서|하지만|그건|그게|이건|이게|이제|지금|오늘|내일|다시|다만|정말|진짜|너무|아주|안녕|같이|빨리|어서|여기|저기|거기|혹시|아니|아직|또|더|왜|뭐|무슨|어떤|어떻게|만약|모두|the|a|i|you|we|it|and|but|so|he|she)$/i;
+function leadSplit(texts){
+  const L=texts.filter(l=>!SCENE.test(l)&&!/^[(\[<【※#*]/.test(l)),g=new Map,two=new Set;
+  for(const l of L){const m=LEAD.exec(l);if(m&&!NOLEAD.test(m[1]))g.has(m[1])?g.get(m[1]).push(m[2]):g.set(m[1],[m[2]])}
+  const names=[...g].filter(([,v])=>v.length>1),sum=names.reduce((a,[,v])=>a+v.length,0),max=Math.max(0,...names.map(([,v])=>v.length));
+  const auto=opt.lead&&L.length>3&&(names.length>1?max>2&&sum>=L.length*.6&&sum>=names.length*2.5:sum>=L.length*.9);
+  if(!auto&&!forced.size)return null;
+  const known=new Set(auto?names.map(([k])=>k):[]);
+  // "관제 담당관", "요원 A"처럼 두 단어인 이름
+  if(auto)for(const [k,v] of names){const w=v.map(t=>/^(\S+)\s+\S/.exec(t)?.[1]);if(v.length>2&&w[0]&&(w.every(x=>x===w[0]&&!/[.,!?…]/.test(x))||w.every(x=>/^([A-Za-z]|\d{1,2})$/.test(x||''))))two.add(k)}
+  const typed=[...forced].sort((a,b)=>b.length-a.length);
+  const split=l=>{const p=typed.find(p=>l.startsWith(p)&&/^\s+\S/.test(l.slice(p.length)));if(p)return[p,l.slice(p.length).trim()];
+    const m=LEAD.exec(l);if(!m||!known.has(m[1]))return null;if(!two.has(m[1]))return[m[1],m[2]];const k=/^(\S+)\s+(\S[\s\S]*)$/.exec(m[2]);return k?[m[1]+' '+k[1],k[2]]:[m[1],m[2]]};
+  return{split,auto}}
+
 function textItems(lines){
+  leadOn=false;
   let full=lines.filter(x=>x),n=full.length;if(!n)return[];
   // 번호 뒤가 대부분 탭이면 탭이 있는 줄만 번호 줄로 본다
   const tabbed=full.filter(l=>NUM.test(l)&&/^\s*\S+\t/.test(l)).length>full.filter(l=>NUM.test(l)).length*.5;
@@ -190,9 +216,10 @@ function textItems(lines){
   if(nums.length>=3&&nums.length>=n*.35){
     if(nums.filter(m=>m[2].includes('\t')).length>nums.length*.5)return tableItems(nums.map(m=>[m[1],...m[2].split('\t').map(x=>x.trim())]));
     const named=nums.filter(m=>{const k=NAME.exec(m[2]);return k&&!NOTNAME.test(k[1])}).length>nums.length*.5;
+    const lead=named?null:leadSplit(nums.map(m=>m[2]));if(lead?.auto)leadOn=true;
     let sec='',blank=true,last=null;const out=[];
     for(const l of lines){if(!l){blank=true;continue}const m=num(l);
-      if(m){let t=m[2],s=sec;const k=named&&NAME.exec(t);if(k){s=k[1];t=k[2]}last=mk(t,{id:m[1],spk:s});out.push(last)}
+      if(m){let t=m[2],s=sec;const k=named&&NAME.exec(t);if(k){s=k[1];t=k[2]}else{const q=lead?.split(t);if(q)[s,t]=q}last=mk(t,{id:m[1],spk:s});out.push(last)}
       else{const s=secName(l);if(s)sec=s;out.push(off(l,'번호 없는 글',{doubt:!s&&!blank&&last&&l.length<40&&out.length>8&&out.at(-1)===last}))}
       blank=false}
     return out}
@@ -212,7 +239,19 @@ function textItems(lines){
     for(const l of lines){if(!l){blank=true;continue}if(names.has(l)){cur=l;out.push(off(l,'캐릭터 이름'));blank=true;continue}
       out.push(cur&&!/^[\[<【※#]/.test(l)?mk(l,{spk:cur,br:!blank}):off(l,'지문으로 보여요',{doubt:true}));blank=false}
     return out}
+  const lead=leadSplit(full);
+  if(lead?.auto){leadOn=true;let cur=null,blank=true;const out=[],spaced=lines.filter(l=>!l).length>n*.3;
+    for(const l of lines){if(!l){blank=true;continue}const m=lead.split(l);
+      if(m){cur=m[0];out.push(mk(m[1],{spk:cur}))}
+      else if(SCENE.test(l)&&l.length<=40){out.push(off(l,'장면 제목'));cur=null}
+      else if(/^[(\[<【※#*]/.test(l)&&/(보이스|음성|녹음|대사)\s*(없음|x\b)/i.test(l)){out.push(off(l,'음성 없는 글'));cur=null}
+      else if(blank||!cur||/^[(\[<【※#*]/.test(l)){out.push(off(l,'누구 대사인지 모르겠어요',{doubt:true}));cur=null}
+      else out.push(mk(l,{spk:cur,br:true,...(spaced?{}:{doubt:true,why:`${cur} 대사에 이어지는 줄인가요?`})}));
+      blank=false}
+    return out}
   let blank=true;const out=[];lines.forEach((l,i)=>{if(!l){blank=true;return}
+    const q=lead?.split(l);if(q){out.push(mk(q[1],{spk:q[0]}));blank=false;return}
+    const th=/^[(（]([^()（）]*)[)）]$/.exec(l)?.[1].trim();if(th&&ENDS.test(th)){out.push(mk(l,{br:!blank,doubt:true,why:'속마음 대사인가요?'}));blank=false;return}
     if(/^[\[(<【].*[\])>】]$/.test(l)||/^[※*#]/.test(l)||/^(BGM|SE|SFX|자막|화면|장면|씬|S#)(\s|\d|[:：])/i.test(l))out.push(off(l,'지문이나 메모로 보여요',{doubt:true}));
     else out.push(mk(l,{br:!blank}));blank=false});
   const f=out[0];if(f?.on&&out.length>3&&f.t.length<=30&&!ENDS.test(f.t)&&!out[1].br){f.doubt=true;f.why='제목일 수 있어요'}
@@ -282,10 +321,10 @@ function pdfItems(pages){
 /* ---------- 상태 ---------- */
 const ROUTES=[['kmong','크몽/개인외주','띄어쓰기·기호 포함'],['crepe','크레페 글자수당','띄어쓰기 제외, 기호 포함'],['page','크레페 장수당','워드 12pt, 문장마다 엔터']];
 const FORMS=[['mine','내 분량만 있음','전부 세요'],['full','통대본','내 캐릭터만 골라요']];
-let route='kmong',form='mine',items=[],src=null,picked=new Set,tab='all',limit=150,ov={},skip=new Set,opt={paren:false,mute:false},editing=-1,dl=null;
+let route='kmong',form='mine',items=[],src=null,picked=new Set,tab='all',limit=150,ov={},skip=new Set,opt={paren:false,mute:false,lead:true},forced=new Set,cues=new Map,leadOn=false,editing=-1,dl=null;
 try{route=ROUTES.some(r=>r[0]===localStorage.route)?localStorage.route:route}catch{}
 const noSp=()=>route==='crepe';
-const val=it=>{let s=flat(it.t);return opt.paren?paren(s):s};
+const val=it=>{let s=flat(it.t);return paren(s,c=>opt.paren||!(cues.get(c)??!isCue(c)))};
 const live=it=>it.on||(it.mute&&opt.mute&&!it.hand);
 const use=it=>live(it)&&(form==='mine'||picked.has(it.spk));
 
@@ -308,7 +347,7 @@ function draw(){
   $('cast').hidden=form!=='full';
   const cast={};items.forEach(it=>{if(it.spk)cast[it.spk]=(cast[it.spk]||0)+(live(it)?1:0)});
   picked.forEach(p=>cast[p]??=0);
-  $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.':'캐릭터 이름을 찾지 못했어요. 확인 목록 아래에서 줄마다 이름을 지정할 수 있어요.';
+  $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.':'캐릭터 이름을 찾지 못했어요. 이름을 직접 쓰고 추가를 눌러 보세요.';
   $('chips').replaceChildren(...Object.entries(cast).filter(([k,n])=>n||picked.has(k)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>chip(`${k} ${n}줄`,picked.has(k),()=>{picked.has(k)?picked.delete(k):picked.add(k);draw()})));
   const {by,total}=tally();
   $('big').textContent=unit(total.n);
@@ -331,8 +370,10 @@ function drawList(){$('check').hidden=!items.length;if(!items.length)return;
   if(tab==='doubt'&&!sets.doubt.length)tab='on';
   $('tabs').replaceChildren(...[['doubt','확인 필요'],['on','세는 줄'],['off','뺀 줄'],['all','전체']].filter(([k])=>k!=='doubt'||sets.doubt.length).map(([k,l])=>chip(`${l} ${sets[k].length}`,tab===k,()=>{tab=k;limit=150;drawList()})));
   const pn=items.filter(it=>live(it)&&/[(（]/.test(it.t)).length,mn=items.filter(it=>it.mute).length,b=[];
-  const box=(k,l)=>{const c=el('input',{type:'checkbox',id:'opt-'+k,checked:opt[k],onchange:e=>{opt[k]=e.target.checked;draw()}});return el('label',{className:'chk'},c,el('span',{textContent:l}))};
-  if(pn)b.push(box('paren',`괄호 안 글은 빼기 (${pn}줄)`));if(mn)b.push(box('mute',`음성 표시가 없는 ${mn}줄도 세기`));$('bulk').replaceChildren(...b);
+  const box=(k,l)=>{const c=el('input',{type:'checkbox',id:'opt-'+k,checked:opt[k],onchange:e=>{opt[k]=e.target.checked;k==='lead'?build():draw()}});return el('label',{className:'chk'},c,el('span',{textContent:l}))};
+  if(leadOn||!opt.lead)b.push(box('lead',leadOn?`줄 맨 앞 이름은 빼고 세기 (${[...new Set(items.map(i=>i.spk).filter(Boolean))].slice(0,4).join(', ')} 등)`:'줄 맨 앞 이름은 빼고 세기'));if(pn)b.push(box('paren',`괄호 안 글은 모두 빼기 (${pn}줄)`));if(mn)b.push(box('mute',`음성 표시가 없는 ${mn}줄도 세기`));const inP=new Map;if(!opt.paren)items.forEach(it=>{if(live(it)&&(form==='mine'||!picked.size||picked.has(it.spk)))for(const m of flat(it.t).matchAll(PAREN)){const c=(m[1]??m[2]).trim();if(c&&c.length<=20)inP.set(c,(inP.get(c)||0)+1)}});
+  if(inP.size){const on=c=>cues.get(c)??!isCue(c);b.push(el('p',{className:'soft',style:'margin:8px 0 6px',textContent:'짧은 괄호 글이에요. 검은 것은 세고, 흰 것은 빼요. 누르면 바뀌어요.'}),el('div',{className:'row',id:'cues',style:'margin-bottom:10px'},...[...inP].sort((x,y)=>on(x[0])-on(y[0])||y[1]-x[1]).slice(0,40).map(([c,n])=>chip(`(${c})${n>1?' '+n+'번':''}`,on(c),()=>{cues.set(c,!on(c));draw()}))))}
+  $('bulk').replaceChildren(...b);
   const L=sets[tab];$('list').replaceChildren(...L.slice(0,limit).map(({it,i})=>{
     const on=live(it),li=el('li',{className:on?'':'off'}),c=el('input',{type:'checkbox',id:'ln-'+i,checked:on,onchange:e=>{it.on=e.target.checked;it.hand=true;it.ok=true;draw()}});c.setAttribute('aria-label',`${i+1}번째 줄 세기`);
     li.append(c);
@@ -344,7 +385,7 @@ function drawList(){$('check').hidden=!items.length;if(!items.length)return;
     return li}));
   $('more').hidden=L.length<=limit}
 
-function build(){if(!src)return;editing=-1;
+function build(){if(!src)return;editing=-1;leadOn=false;
   if(src.sheets){const m=src.sheets.length>1;items=src.sheets.flatMap((s,i)=>skip.has(i)?[]:tableItems(s.rows,ov,m?s.name+' ':''))}
   else if(src.parts){const w=p=>p.rows?p.rows.flat().reduce((a,x)=>a+han(x),0):p.lines.reduce((a,x)=>a+han(x),0);
     const T=src.parts.filter(p=>p.rows).reduce((a,p)=>a+w(p),0),P=src.parts.filter(p=>p.lines).reduce((a,p)=>a+w(p),0);
@@ -355,7 +396,7 @@ function build(){if(!src)return;editing=-1;
   const names=new Set(items.map(i=>i.spk));picked=new Set([...picked].filter(p=>names.has(p)));
   tab=items.some(i=>i.doubt)?'doubt':'on';limit=150;draw()}
 function say(t,err){$('msg').textContent=t;$('msg').className=err?'err':''}
-function load(s,name){src=s;ov={};picked=new Set;opt={paren:false,mute:false};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
+function load(s,name){src=s;ov={};picked=new Set;forced=new Set;cues=new Map;opt={paren:false,mute:false,lead:true};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
   if(!items.some(i=>i.on))say('셀 대사를 찾지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true);
   else say(`${name}에서 대사 ${items.filter(i=>i.on).length}줄을 찾았어요.`)}
 
@@ -407,9 +448,10 @@ $('paste').oninput=()=>{const t=$('paste').value;if(!t.trim()){src=null;items=[]
 $('demo').onclick=()=>{$('paste').value='하루: 오늘 녹음 끝나면 떡볶이 먹으러 갈래?\n민서: 좋아! 대신 매운맛은 안 돼.\n하루: 약속할게. 진짜 하나도 안 매운 걸로!\n(문이 열리는 소리)\n민서: 어, 벌써 시작하나 봐.';$('paste').oninput();say('예시 대본이에요. 비우기를 누르면 지워져요.')};
 $('clear').onclick=()=>{$('paste').value='';src=null;items=[];picked=new Set;say('');draw()};
 $('addname').onclick=()=>{const q=$('myname').value.trim();if(!q)return;const k=s=>s.replace(/\s/g,'').toLowerCase(),hit=[...new Set(items.map(i=>i.spk))].filter(s=>s&&k(s).includes(k(q)));
+  if(!hit.length&&src&&!src.sheets){forced.add(q);build();if(items.some(i=>i.spk===q))hit.push(q);else{forced.delete(q);build()}}
   if(hit.length)hit.forEach(h=>picked.add(h));$('myname').value='';draw();if(!hit.length)$('castmsg').textContent=`"${q}" 이름이 적힌 대사를 찾지 못했어요.`};
 $('myname').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('addname').click()};
-$('more').onclick=()=>{limit+=300;drawList()};$('reset').onclick=()=>{opt={paren:false,mute:false};build()};
+$('more').onclick=()=>{limit+=300;drawList()};$('reset').onclick=()=>{opt={paren:false,mute:false,lead:true};forced=new Set;cues=new Map;build()};
 $('assign').onclick=()=>{const a=+$('from').value,b=+$('to').value||a,n=$('asname').value.trim();if(!a||!n)return;items.slice(a-1,b).forEach(i=>i.spk=n);draw()};
 $('copy').onclick=async()=>{const {by,total}=tally(),r=ROUTES.find(r=>r[0]===route)[1];
   const t=[`[${r}] ${basis()}`,...(by.length>1?by.map(([k,g])=>`${k||'이름 없음'} ${g.lines}줄 · ${unit(g.n)}`):[]),`합계 ${total.lines}줄 · ${unit(total.n)}`].join('\n');
