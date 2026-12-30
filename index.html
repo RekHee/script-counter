@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>녹음 대본 글자수</title>
-<meta name="claude:search" content="성우 녹음 대본의 글자수나 장수를 세는 계산기. 크몽, 개인외주, 크레페 기준을 고르고 워드, PDF, 엑셀, 텍스트 파일을 넣거나 붙여넣으면 캐릭터별 결과와 합계를 보여준다. 센 줄을 확인하고 고칠 수 있다. 흰 바탕에 붉은 결과판이 있는 한 화면 도구. 글자수 세기, 분량 계산기, script character counter.">
+<meta name="claude:search" content="성우 녹음 대본의 글자수나 장수를 세는 계산기. 크몽, 개인외주, 크레페 기준을 고르고 워드, 한글, PDF, 엑셀, 텍스트 파일을 넣거나 붙여넣으면 캐릭터별 결과와 합계를 보여준다. 센 줄을 확인하고 고칠 수 있다. 흰 바탕에 붉은 결과판이 있는 한 화면 도구. 글자수 세기, 분량 계산기, script character counter.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
@@ -62,8 +62,8 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}summary
 <section><h2>대본 경로</h2><div class="opts" id="route"></div></section>
 <section><h2>대본 넣기</h2>
 <div class="drop" id="drop">
-<label class="file"><input type="file" id="file" accept=".docx,.pdf,.xlsx,.xlsm,.txt,.csv,.tsv">파일 고르기</label>
-<p class="soft">워드, PDF, 엑셀, 텍스트 파일</p>
+<label class="file"><input type="file" id="file" accept=".docx,.hwp,.hwpx,.pdf,.xlsx,.xlsm,.txt,.csv,.tsv">파일 고르기</label>
+<p class="soft">워드, 한글, PDF, 엑셀, 텍스트 파일</p>
 <textarea id="paste" rows="4" aria-label="대본 붙여넣기" placeholder="또는 여기에 대본을 붙여넣으세요"></textarea>
 <div class="row"><button id="demo">예시로 해 보기</button><button id="clear">비우기</button></div>
 </div>
@@ -159,6 +159,61 @@ async function readDocx(buf){const get=await unzip(buf),src=await get('word/docu
     else if(c.localName==='sdt')kids(c,'sdtContent').forEach(go)}};
   go(body);return parts}
 const clean2=s=>s.replace(/\r\n?/g,'\n').split('\n').map(x=>x.trim());
+
+/* ---------- 한글 파일 ---------- */
+// 문단 {t, subs:[{rows}|{box}]} 를 워드와 같은 모양으로 바꾼다. 한 칸짜리 표와 글상자는 보통 글로 본다
+const paraText=ps=>ps.map(p=>[p.t,...p.subs.map(s=>s.box?paraText(s.box):s.rows.flat().map(paraText).join('\n'))].filter((x,i)=>!i||x).join('\n')).join('\n');
+function hwpParts(paras){const parts=[],line=s=>{if(!parts.at(-1)?.lines)parts.push({lines:[]});parts.at(-1).lines.push(s)};
+  const go=ps=>{for(const p of ps){line(clean(p.t).trim());for(const s of p.subs){
+    if(s.box)go(s.box);else if(Math.max(...s.rows.map(r=>r.length))<2)s.rows.flat().forEach(c=>{line('');go(c)});
+    else parts.push({rows:s.rows.map(r=>Array.from(r,c=>c?clean(paraText(c)).trim():''))});line('')}}};
+  go(paras);return parts}
+async function inflate(raw){const out=[];const rd=new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  // 압축이 끝난 뒤 남는 바이트가 있으면 오류가 난다. 잘린 파일인지는 hwpTree에서 다시 본다
+  try{for(;;){const {done,value}=await rd.read();if(done)break;out.push(value)}}catch(e){if(!out.length)throw e}
+  return new Uint8Array(await new Blob(out).arrayBuffer())}
+function cfb(buf){const d=new DataView(buf),ss=1<<u16(d,30),ms=1<<u16(d,32),END=0xfffffffa,at=n=>(n+1)*ss;
+  const fs=[];for(let i=0;i<109;i++)fs.push(u32(d,76+i*4));
+  for(let x=u32(d,68),g=0;x<END&&g++<1e4;x=u32(d,at(x)+ss-4))for(let i=0;i<ss/4-1;i++)fs.push(u32(d,at(x)+i*4));
+  const fat=n=>u32(d,at(fs[n/(ss/4)|0])+n%(ss/4)*4);
+  const join=(a,n)=>{const r=new Uint8Array(n??a.reduce((s,x)=>s+x.length,0));let o=0;for(const x of a){r.set(x.subarray(0,r.length-o),o);o+=x.length;if(o>=r.length)break}return r};
+  const chain=(x,n)=>{const a=[];for(let g=0;x<END&&g++<1e6;x=fat(x))a.push(new Uint8Array(buf,at(x),Math.min(ss,buf.byteLength-at(x))));return join(a,n)};
+  const dir=chain(u32(d,48)),dd=new DataView(dir.buffer),ent=i=>({name:new TextDecoder('utf-16le').decode(dir.subarray(i*128,i*128+Math.max(0,u16(dd,i*128+64)-2))),l:u32(dd,i*128+68),r:u32(dd,i*128+72),c:u32(dd,i*128+76),x:u32(dd,i*128+116),n:u32(dd,i*128+120)});
+  const root=ent(0),mini=chain(root.x,root.n),mf=chain(u32(d,60)),md=new DataView(mf.buffer);
+  const list=e=>{const m={},seen=new Set,st=[e.c];while(st.length){const i=st.pop();if(i>=dir.length/128||seen.has(i))continue;seen.add(i);const x=ent(i);m[x.name]=x;st.push(x.l,x.r)}return m};
+  const read=e=>{if(e.n>=4096)return chain(e.x,e.n);const a=[];for(let x=e.x,g=0;x<END&&g++<1e4;x=u32(md,x*4))a.push(mini.subarray(x*ms,x*ms+ms));return join(a,e.n)};
+  return{top:list(root),list,read}}
+function hwpTree(b){const d=new DataView(b.buffer,b.byteOffset,b.length),root={lv:-1,k:[]},st=[root];let p=0;
+  while(p+4<=b.length){const h=u32(d,p);p+=4;let n=h>>>20;if(n===4095){n=u32(d,p);p+=4}if(p+n>b.length)throw Error('hwp');
+    const r={tag:h&1023,lv:h>>>10&1023,b:b.subarray(p,p+n),k:[]};p+=n;while(st.at(-1).lv>=r.lv)st.pop();st.at(-1).k.push(r);st.push(r)}
+  return root}
+const dv=b=>new DataView(b.buffer,b.byteOffset,b.length);
+function hwpText(b){const d=dv(b);let s='';for(let i=0;i+1<b.length;i+=2){const c=u16(d,i);
+  if(c>31)s+=String.fromCharCode(c);else if(c===10)s+='\n';else if(c===24)s+='-';else if(c===30||c===31)s+=' ';
+  else if(c&&c!==13&&(c<24)){if(c===9)s+='\t';i+=14}}return s}
+function hwpParas(nodes){return nodes.filter(n=>n.tag===66).map(n=>{const t=n.k.find(x=>x.tag===67),subs=[];
+  for(const c of n.k)if(c.tag===71){const id=String.fromCharCode(...c.b.subarray(0,4)).split('').reverse().join('');
+    if(id==='tbl '){const rows=[];let cell=null,on=false;for(const x of c.k){if(x.tag===77)on=true;else if(on&&x.tag===72){const d=dv(x.b);cell=[];(rows[u16(d,10)]??=[])[u16(d,8)]=cell}else if(cell&&x.tag===66)cell.push(...hwpParas([x]))}
+      if(rows.length)subs.push({rows:Array.from(rows,r=>Array.from(r||[],c=>c||[]))})}
+    else if(id==='gso '){const box=[],walk=x=>{const ps=hwpParas(x.k);box.push(...ps);x.k.forEach(y=>{if(y.tag!==66)walk(y)})};walk(c);if(box.length)subs.push({box})}}
+  return{t:t?hwpText(t.b):'',subs}})}
+async function readHwp(buf){const sig=new Uint8Array(buf,0,Math.min(32,buf.byteLength));
+  if(sig[0]===0x50&&sig[1]===0x4b)return readHwpx(buf);
+  if(sig[0]!==0xd0||sig[1]!==0xcf)throw Error(new TextDecoder().decode(sig).startsWith('HWP Document File')?'hwp3':'hwp');
+  const f=cfb(buf);if(!f.top.FileHeader)throw Error('hwp');const flag=u32(dv(f.read(f.top.FileHeader)),36);
+  if(flag&2)throw Error('hwppw');if(flag&4)throw Error('hwpdist');
+  const dir=f.list(f.top.BodyText),paras=[];for(let i=0;dir['Section'+i];i++){let b=f.read(dir['Section'+i]);if(flag&1)b=await inflate(b);paras.push(...hwpParas(hwpTree(b).k))}
+  return hwpParts(paras)}
+async function readHwpx(buf){const get=await unzip(buf);if(/encryption-data/.test(await get('META-INF/manifest.xml')||''))throw Error('hwppw');
+  const box=n=>kids(n,'subList').flatMap(s=>kids(s,'p')).map(para);
+  const para=p=>{let t='';const subs=[];
+    const text=n=>{for(const c of n.childNodes){if(c.nodeType===3||c.nodeType===4)t+=c.data;else if(c.nodeType===1)t+={tab:'\t',lineBreak:'\n',nbSpace:' ',fwSpace:' ',hyphen:'-'}[c.localName]||''}};
+    const walk=n=>{for(const c of n.children){const l=c.localName;if(l==='t')text(c);
+      else if(l==='tbl')subs.push({rows:kids(c,'tr').map(r=>{const row=[];kids(r,'tc').forEach((tc,k)=>{row[+(kids(tc,'cellAddr')[0]?.getAttribute('colAddr')??k)]=box(tc)});return Array.from(row,x=>x||[])})});
+      else if(l==='drawText')subs.push({box:box(c)});else if(!/^(ctrl|secPr|linesegarray|caption|shapeComment)$/.test(l))walk(c)}};
+    walk(p);return{t,subs}};
+  const paras=[];for(let i=0,s;s=await get(`Contents/section${i}.xml`);i++)paras.push(...kids(xml(s).documentElement,'p').map(para));
+  if(!paras.length)throw Error('hwp');return hwpParts(paras)}
 
 let pdfjs;
 const script=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('net'));document.head.append(s)});
@@ -390,7 +445,7 @@ function build(){if(!src)return;editing=-1;leadOn=false;
   else if(src.parts){const w=p=>p.rows?p.rows.flat().reduce((a,x)=>a+han(x),0):p.lines.reduce((a,x)=>a+han(x),0);
     const T=src.parts.filter(p=>p.rows).reduce((a,p)=>a+w(p),0),P=src.parts.filter(p=>p.lines).reduce((a,p)=>a+w(p),0);
     if(T>P)items=src.parts.flatMap(p=>p.rows?tableItems(p.rows):p.lines.filter(x=>x).map(x=>off(x,'표 밖의 글')));
-    else items=textItems(src.parts.flatMap(p=>p.lines||['']))}
+    else items=[...textItems(src.parts.flatMap(p=>p.lines||[''])),...src.parts.flatMap(p=>p.rows?p.rows.map(r=>r.filter(Boolean).join(' / ')).filter(Boolean).map(x=>off(x,'표 안의 글')):[])]}
   else if(src.pages)items=pdfItems(src.pages);
   else items=textItems(src.lines);
   const names=new Set(items.map(i=>i.spk));picked=new Set([...picked].filter(p=>names.has(p)));
@@ -406,16 +461,16 @@ function sheetFromText(t,sep){const R=[];let row=[],f='',q=false;t=t.replace(/\r
 function decode(buf){const b=new Uint8Array(buf);if(b[0]===255&&b[1]===254)return new TextDecoder('utf-16le').decode(buf);if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be').decode(buf);
   try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{return new TextDecoder('euc-kr').decode(buf)}}
 async function open(file){if(!file)return;const ext=file.name.split('.').pop().toLowerCase();say('읽는 중이에요.');
-  if(/^hwpx?$/.test(ext))return say('한글 파일은 아직 읽지 못해요. PDF로 저장하거나 대사를 붙여넣어 주세요.',true);
   if(/^(doc|xls)$/.test(ext))return say(`옛날 형식이에요. ${ext}x로 다시 저장해서 넣어 주세요.`,true);
   try{const buf=await file.arrayBuffer();
     if(/^xls[xm]$/.test(ext))load({sheets:await readXlsx(buf)},file.name);
     else if(ext==='docx')load({parts:await readDocx(buf)},file.name);
+    else if(/^hwpx?$/.test(ext))load({parts:await readHwp(buf)},file.name);
     else if(ext==='pdf'){const pages=await readPdf(buf);if(!pages.flat().length)return say('글자가 없는 PDF예요. 스캔한 파일이나 사진은 셀 수 없어요.',true);load({pages},file.name)}
     else if(/^(csv|tsv)$/.test(ext))load({sheets:[{name:file.name,rows:sheetFromText(decode(buf),ext==='csv'?',':'\t')}]},file.name);
     else if(ext==='txt')load({lines:clean2(decode(buf))},file.name);
-    else say('워드, PDF, 엑셀, 텍스트 파일만 읽을 수 있어요.',true)}
-  catch(e){console.error(e.message);say(e.message==='net'?'PDF를 읽는 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 넣어 주세요.':/password/i.test(e.name+e.message)||e.message==='zip'?'파일을 열 수 없어요. 암호가 걸려 있다면 풀어서 다시 저장해 주세요.':'파일을 읽지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true)}}
+    else say('워드, 한글, PDF, 엑셀, 텍스트 파일만 읽을 수 있어요.',true)}
+  catch(e){console.error(e.message);const H={hwppw:'암호가 걸린 한글 파일이에요. 암호를 풀어서 다시 저장해 주세요.',hwpdist:'배포용으로 잠긴 한글 파일이에요. PDF로 받거나 대사를 복사해서 붙여넣어 주세요.',hwp3:'아주 옛날 형식의 한글 파일이에요. 한글에서 다시 저장해서 넣어 주세요.'}[e.message];say(H?H:e.message==='net'?'PDF를 읽는 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 넣어 주세요.':/password/i.test(e.name+e.message)||e.message==='zip'?'파일을 열 수 없어요. 암호가 걸려 있다면 풀어서 다시 저장해 주세요.':'파일을 읽지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true)}}
 
 /* ---------- 워드 저장 ---------- */
 function crc(b){let c=~0;for(const x of b){c^=x;for(let k=8;k--;)c=c>>>1^(c&1?0xedb88320:0)}return~c>>>0}
@@ -437,6 +492,8 @@ function makeDocx(paras){const W='xmlns:w="http://schemas.openxmlformats.org/wor
 /* ---------- 버튼 ---------- */
 const note=t=>{$('outmsg').textContent=t;clearTimeout(note.t);note.t=setTimeout(()=>$('outmsg').textContent='',5000)};
 $('file').onchange=e=>{$('paste').value='';open(e.target.files[0]);e.target.value=''};
+// 핸드폰은 한글 파일 종류를 몰라 흐리게 막을 수 있어서, 모든 파일을 고를 수 있게 둔다
+if(matchMedia('(pointer:coarse)').matches)$('file').removeAttribute('accept');
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0])open(e.dataTransfer.files[0])};
 let htmlRows=null;
