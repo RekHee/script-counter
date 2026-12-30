@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ko"><head><meta charset="utf-8">
 <title>녹음 대본 글자수</title>
-<meta name="claude:search" content="성우 녹음 대본의 글자수나 장수를 세는 계산기. 크몽, 개인외주, 크레페 기준을 고르고 워드, 한글, PDF, 엑셀, 텍스트 파일을 넣거나 붙여넣으면 캐릭터별 결과와 합계를 보여준다. 센 줄을 확인하고 고칠 수 있다. 흰 바탕에 붉은 결과판이 있는 한 화면 도구. 글자수 세기, 분량 계산기, script character counter.">
+<meta name="claude:search" content="성우 녹음 대본의 글자수나 장수를 세는 계산기. 크몽, 개인외주, 크레페 기준을 고르고 워드, 한글, 캡처 이미지, PDF, 엑셀, 텍스트 파일을 넣거나 붙여넣으면 캐릭터별 결과와 합계를 보여준다. 센 줄을 확인하고 고칠 수 있다. 흰 바탕에 붉은 결과판이 있는 한 화면 도구. 글자수 세기, 분량 계산기, script character counter.">
 <meta name="robots" content="noindex">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
@@ -50,6 +50,8 @@ label.chk{display:flex;gap:10px;align-items:center;min-height:44px;cursor:pointe
 #list li.off .t{text-decoration:line-through;color:var(--soft)}
 #list .t{white-space:pre-wrap}#list .n{font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
 #list .m{grid-column:2;font-size:13px;color:var(--soft)}#list .why{color:var(--hot)}
+#list .crop{display:block;max-width:100%;border-radius:4px;margin-bottom:6px}
+#shots{margin-top:12px;display:grid;gap:12px}.shot{position:relative;touch-action:auto;overflow:hidden;border-radius:8px;border:1px solid var(--line)}.shot img{display:block;width:100%;user-select:none;-webkit-user-drag:none}.shot.sel{touch-action:none;cursor:crosshair;outline:3px solid var(--hot)}.shot i{position:absolute;border:2px solid #ff5a40;background:#ff5a4030;pointer-events:none}
 #list button{min-height:44px;padding:4px 10px;font-size:14px;grid-column:3;justify-self:end}
 #list textarea,#list .fix{grid-column:2}#list .fix button{grid-column:auto}
 details{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:500}
@@ -62,12 +64,13 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}summary
 <section><h2>대본 경로</h2><div class="opts" id="route"></div></section>
 <section><h2>대본 넣기</h2>
 <div class="drop" id="drop">
-<label class="file"><input type="file" id="file" accept=".docx,.hwp,.hwpx,.pdf,.xlsx,.xlsm,.txt,.csv,.tsv">파일 고르기</label>
-<p class="soft">워드, 한글, PDF, 엑셀, 텍스트 파일</p>
+<label class="file"><input type="file" id="file" accept=".docx,.hwp,.hwpx,.pdf,.xlsx,.xlsm,.txt,.csv,.tsv,.png,.jpg,.jpeg,.webp,.bmp,.gif" multiple>파일 고르기</label>
+<p class="soft">워드, 한글, PDF, 엑셀, 텍스트 파일, 캡처 이미지</p>
 <textarea id="paste" rows="4" aria-label="대본 붙여넣기" placeholder="또는 여기에 대본을 붙여넣으세요"></textarea>
 <div class="row"><button id="demo">예시로 해 보기</button><button id="clear">비우기</button></div>
 </div>
 <p id="msg" role="status"></p>
+<div id="shots" hidden></div>
 <div id="cols" class="cols" hidden></div>
 <div id="sheets" class="row" style="margin-top:12px" hidden></div>
 </section>
@@ -84,7 +87,7 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}summary
 <div id="bulk"></div>
 <div class="row" id="tabs"></div>
 <ul id="list"></ul>
-<div class="row"><button id="more" hidden>더 보기</button><button id="reset">고친 것 되돌리기</button></div>
+<div class="row"><button id="more" hidden>더 보기</button><button id="addline" hidden>빠진 줄 추가</button><button id="reset">고친 것 되돌리기</button></div>
 <details><summary>캐릭터 이름이 안 적힌 대본이라면</summary>
 <p class="soft">줄 번호를 묶어서 누구 대사인지 알려주세요.</p>
 <div class="row" style="margin-top:8px"><input type="number" id="from" min="1" aria-label="시작 줄">부터 <input type="number" id="to" min="1" aria-label="끝 줄">까지 <input type="text" id="asname" aria-label="캐릭터 이름" placeholder="캐릭터 이름"><button id="assign">지정</button></div></details>
@@ -233,6 +236,67 @@ async function readPdf(buf){const base='https://cdnjs.cloudflare.com/ajax/libs/p
       r.cells=cells}
     rows.sort((a,b)=>b.y-a.y);pages.push(rows)}
   return pages}
+
+/* ---------- 캡처 이미지 ---------- */
+// 글자 읽는 도구만 인터넷에서 받아 오고, 이미지는 이 기기 안에서만 읽는다
+let ocr,run=0;
+const OCR='https://cdn.jsdelivr.net/npm/';
+async function ocrTool(){if(!window.Tesseract)await script(OCR+'tesseract.js@5.1.1/dist/tesseract.min.js').catch(()=>{throw Error('ocrnet')});
+  ocr??=Tesseract.createWorker('kor',1,{langPath:OCR+'@tesseract.js-data/kor/4.0.0_best_int',workerPath:OCR+'tesseract.js@5.1.1/dist/worker.min.js',corePath:OCR+'tesseract.js-core@5.1.1',errorHandler:()=>{}})
+    .then(async w=>{await w.setParameters({tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});return w});
+  try{return await ocr}catch{ocr=null;throw Error('ocrnet')}}
+const loadImg=file=>new Promise((ok,no)=>{const i=new Image;i.onload=()=>ok(i);i.onerror=()=>no(Error('img'));i.src=URL.createObjectURL(file)});
+// 흰 바탕 검은 글씨로 바꾸고 작은 캡처는 키운다
+function ink(img,[x,y,w,h]){const k=Math.min(w<=1100?2:1,Math.sqrt(12e6/(w*h))),c=el('canvas',{width:Math.round(w*k),height:Math.round(h*k)}),g=c.getContext('2d',{willReadFrequently:true});
+  g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(img,x,y,w,h,0,0,c.width,c.height);
+  const d=g.getImageData(0,0,c.width,c.height),p=d.data,H=new Uint32Array(256);for(let j=0;j<p.length;j+=4){p[j]=p[j]*.3+p[j+1]*.59+p[j+2]*.11;H[p[j]]++}
+  const bg=H.indexOf(Math.max(...H)),dark=bg<128;for(let j=0;j<p.length;j+=4)p[j]=p[j+1]=p[j+2]=dark?255-(p[j]-bg)*255/(235-bg):p[j]*255/bg;
+  g.putImageData(d,0,0);return{c,k}}
+async function readShot(s){const w=await ocrTool(),b=s.box||[0,0,s.img.naturalWidth,s.img.naturalHeight],{c,k}=ink(s.img,b);
+  // 한글은 낱말이 한 글자씩 나뉘어 오므로, 띄어쓰기는 줄 전체 글에서 확인한다
+  const all=(await w.recognize(c)).data.words,seen=new Map;for(const t of all){const L=t.line,at=seen.get(L)||0,i=L.text.indexOf(t.text,at);t.gap=i<0||/\s/.test(L.text.slice(at,i));if(i>=0)seen.set(L,i+t.text.length)}
+  // 외따로 떨어진 흐린 자국만 버린다. 낱말에 붙은 글자는 확신이 낮아도 남기고 확인 표시를 한다
+  const words=all.filter((t,i)=>t.text.trim()&&(t.confidence>20||!t.gap||(all[i+1]?.line===t.line&&!all[i+1].gap))).map(t=>({s:t.text.replace(/。/g,'.'),g:t.gap,x:t.bbox.x0/k+b[0],r:t.bbox.x1/k+b[0],y:t.bbox.y0/k+b[1],b:t.bbox.y1/k+b[1],q:t.confidence,line:t.line}));
+  const by=new Map;for(const t of words){const L=t.line;by.has(L)?by.get(L).push(t):by.set(L,[t])}
+  s.rows=[...by.values()].map(its=>{its.sort((a,b)=>a.x-b.x);const hs=its.map(t=>t.b-t.y).sort((a,b)=>a-b),h=Math.max(8,hs[hs.length*.7|0]),cells=[];
+    for(const t of its){const p=cells.at(-1);if(p&&t.x-p.r<1.3*h){p.s+=(t.g?' ':'')+t.s;p.r=t.r;p.y=Math.min(p.y,t.y);p.b=Math.max(p.b,t.b);p.q=Math.min(p.q,t.q);p.w.push(t)}else cells.push({...t,w:[t]})}
+    // 이름표의 점이나 표의 선이 글자처럼 읽힌 것을 지운다
+    for(const p of cells)p.s=p.s.replace(/\.+…+\.*|…+\.+/g,'...').replace(/^(?:[|@©®•●○◎*＊°=_\\\/<>«»#&+-]+\s*)+(?=[가-힣A-Za-z0-9("'“‘])/,'').replace(/\s*[|_]+$/,'').trim();
+    return{cells:cells.filter(p=>p.s&&!/^[|_\-–—=]+$/.test(p.s)),h,y:Math.min(...its.map(t=>t.y)),b:Math.max(...its.map(t=>t.b))}}).filter(r=>r.cells.length).sort((a,b)=>a.y-b.y)}
+function shotSrc(shots){const rows=shots.flatMap(s=>s.rows.map(r=>({...r,s}))),multi=rows.filter(r=>r.cells.length>1);
+  if(rows.length>1&&multi.length>=rows.length*.6){
+    const out=[],sh=[];let xs=[],cur=null;for(const r of rows){if(cur!==r.s){cur=r.s;xs=[];const T=1.2*r.h;for(const q of cur.rows)for(const c of q.cells){const k=xs.find(k=>Math.abs(k.x-c.x)<T);k?k.n++:xs.push({x:c.x,n:1})}
+        xs=xs.filter(k=>k.n>=Math.max(2,cur.rows.length*.25)).sort((a,b)=>a.x-b.x);if(!xs.length)xs=[{x:0}];sh.push({name:'이미지 '+(sh.length+1),rows:[]})}
+      // 긴 대사 바로 옆에 다음 칸이 붙어 읽혔으면 칸이 시작하는 자리에서 나눈다
+      r.cells=r.cells.flatMap(c=>{const i=c.w.findIndex((t,i)=>i&&t.g&&t.x-c.w[i-1].r>.3*r.h&&xs.some(k=>k.x-c.x>2*r.h&&Math.abs(k.x-t.x)<.5*r.h));if(i<1)return[c];
+        const part=w=>({...c,s:w.map((t,i)=>(i&&t.g?' ':'')+t.s).join('').replace(/\s*[|_]+$/,''),x:w[0].x,r:w.at(-1).r,q:Math.min(...w.map(t=>t.q)),w});return[part(c.w.slice(0,i)),part(c.w.slice(i))]});
+      const g=xs.map(()=>'');for(const c of r.cells){const k=xs.reduce((b,q,i)=>Math.abs(q.x-c.x)<Math.abs(xs[b].x-c.x)?i:b,0);g[k]=(g[k]?g[k]+' ':'')+c.s}
+      if(!sh.at(-1).rows.length&&g.filter(c=>/^\S{0,2} ?(상태|설명|시간|타임 ?코드|번호|이름|캐릭터|배역|화자|대사|내용|비고|메모)$/.test(c)).length>1)continue;
+      sh.at(-1).rows.push(g);out.push({t:g,row:r,sh:sh.length-1})}
+    return{shots,sheets:sh,from:out}}
+  const lines=[],from=[];let p=null;for(const r of rows){const H=r.s.rows.map(q=>q.h).sort((a,b)=>a-b)[r.s.rows.length>>1];if(p&&(p.s!==r.s||(r.y+r.b-p.y-p.b)/2>2.1*H))lines.push('');const t=r.cells.map(c=>c.s).join(' ');lines.push(t);from.push({t:[t],row:r});p=r}
+  return{shots,lines,from}}
+// 센 줄마다 이미지의 어느 자리인지 이어 준다
+function linkCrops(){let i=0;const from=src.from.filter(o=>!skip.has(o.sh));for(const it of items){let k=i;while(k<from.length&&!from[k].t.some(t=>t.includes(it.t)))k++;if(k===from.length)continue;i=k+1;
+    const {row}=from[k],cs=row.cells.filter(c=>it.t.includes(c.s)),u=cs.length?cs:row.cells,x=Math.min(...u.map(c=>c.x)),r=Math.max(...u.map(c=>c.r)),h=row.h;
+    it.crops=[[row.s.img,Math.max(0,x-h*.6),Math.max(0,row.y-h*.35),r-x+h*1.2,row.b-row.y+h*.7]];
+    if(it.on&&!it.doubt&&Math.min(...u.map(c=>c.q))<70){it.doubt=true;it.why='잘못 읽었을 수 있어요'}}}
+function cropEl([img,x,y,w,h]){w=Math.min(w,img.naturalWidth-x);h=Math.min(h,img.naturalHeight-y);const k=Math.min(2,1200/w),c=el('canvas',{className:'crop',width:Math.max(1,w*k),height:Math.max(1,h*k)});c.style.width=Math.round(w*Math.min(1.25,34/(h*.6)))+'px';c.getContext('2d').drawImage(img,x,y,w,h,0,0,c.width,c.height);return c}
+async function openShots(files){const me=++run;say('이미지를 읽는 중이에요. 처음에는 조금 걸려요.');
+  const shots=[];for(const f of files)shots.push({img:await loadImg(f)});await readShots(shots,me)}
+async function readShots(shots,me=++run){for(const [i,s] of shots.entries())if(!s.rows){say(`이미지를 읽는 중이에요. (${i+1}/${shots.length})`);await readShot(s);if(me!==run)return}
+  if(!shots.some(s=>s.rows.length)){src={shots,lines:[],from:[]};items=[];draw();return say('이미지에서 글자를 찾지 못했어요. 더 크고 선명한 캡처를 넣어 주세요.',true)}
+  load(shotSrc(shots),'이미지');say(`이미지에서 ${items.filter(i=>i.on).length}줄을 읽었어요. 잘못 읽은 글자가 있을 수 있으니 "센 줄 확인"에서 그림과 비교해 주세요.`)}
+function drawShots(){const S=src?.shots;$('shots').hidden=!S;$('addline').hidden=!S;if(!S){$('shots').replaceChildren();return}if($('shots').of===S)return;$('shots').of=S;
+  $('shots').replaceChildren(...S.map((s,n)=>{const box=el('div',{className:'shot'},el('img',{src:s.img.src,alt:`넣은 이미지 ${n+1}`,draggable:false}));let a=null,m=null;
+    const mark=()=>{box.querySelector('i')?.remove();if(s.box){const [x,y,w,h]=s.box,W=s.img.naturalWidth/100,H=s.img.naturalHeight/100,i=el('i');i.style.cssText=`left:${x/W}%;top:${y/H}%;width:${w/W}%;height:${h/H}%`;box.append(i)}};mark();
+    const at=e=>{const r=box.getBoundingClientRect(),q=v=>Math.max(0,Math.min(1,v));return[q((e.clientX-r.left)/r.width)*s.img.naturalWidth,q((e.clientY-r.top)/r.height)*s.img.naturalHeight]};
+    const b=el('button',{type:'button',textContent:'대사 부분만 골라 읽기',onclick:()=>{const on=box.classList.toggle('sel');b.textContent=on?'이미지 위를 끌어서 대사를 감싸세요':'대사 부분만 골라 읽기'}});
+    box.onpointerdown=e=>{if(!box.classList.contains('sel'))return;e.preventDefault();a=at(e);m=s.box;box.setPointerCapture(e.pointerId)};
+    box.onpointermove=e=>{if(!a)return;const c=at(e);s.box=[Math.min(a[0],c[0]),Math.min(a[1],c[1]),Math.abs(a[0]-c[0]),Math.abs(a[1]-c[1])];mark()};
+    box.onpointercancel=()=>{if(a){a=null;s.box=m;mark()}};
+    box.onpointerup=()=>{if(!a)return;a=null;if(!s.box||s.box===m||s.box[2]<20||s.box[3]<10){s.box=m;mark();return}s.rows=null;readShots(S.map(x=>x)).catch(fail)};
+    return el('div',{},box,el('div',{className:'row',style:'margin-top:8px'},b,...(s.box?[el('button',{type:'button',textContent:'전체 다시 읽기',onclick:()=>{s.box=null;s.rows=null;readShots(S.map(x=>x)).catch(fail)}})]:[])))}))}
 
 /* ---------- 대사 찾기 ---------- */
 const ID=/^[A-Za-z가-힣]{0,3}[-_]?\d{1,4}[.)]?$/;
@@ -404,12 +468,12 @@ function draw(){
   picked.forEach(p=>cast[p]??=0);
   $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.':'캐릭터 이름을 찾지 못했어요. 이름을 직접 쓰고 추가를 눌러 보세요.';
   $('chips').replaceChildren(...Object.entries(cast).filter(([k,n])=>n||picked.has(k)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>chip(`${k} ${n}줄`,picked.has(k),()=>{picked.has(k)?picked.delete(k):picked.add(k);draw()})));
-  const {by,total}=tally();
+  sum();drawShots();drawCols();drawList()}
+function sum(){const {by,total}=tally();
   $('big').textContent=unit(total.n);
   $('basis').textContent=items.length?(form==='full'&&!picked.size?'대본 형식에서 내 캐릭터를 골라 주세요.':`${total.lines}줄 · ${basis()}`):basis();
   $('who').replaceChildren(...(by.length>1?by.map(([k,g])=>el('li',{},el('span',{textContent:`${k||'이름 없음'} ${g.lines}줄`}),el('span',{textContent:unit(g.n)}))):[]));
-  $('docx').hidden=!(dl&&route==='page'&&total.lines);
-  drawCols();drawList()}
+  $('docx').hidden=!(dl&&route==='page'&&total.lines)}
 
 function drawCols(){const t=src?.sheets;$('cols').hidden=$('sheets').hidden=true;if(!t)return;
   const main=t.find((s,i)=>!skip.has(i)&&s.rows.length)||t[0];if(!main)return;const r=roles(main.rows);
@@ -432,11 +496,14 @@ function drawList(){$('check').hidden=!items.length;if(!items.length)return;
   const L=sets[tab];$('list').replaceChildren(...L.slice(0,limit).map(({it,i})=>{
     const on=live(it),li=el('li',{className:on?'':'off'}),c=el('input',{type:'checkbox',id:'ln-'+i,checked:on,onchange:e=>{it.on=e.target.checked;it.hand=true;it.ok=true;draw()}});c.setAttribute('aria-label',`${i+1}번째 줄 세기`);
     li.append(c);
-    if(editing===i){const ta=el('textarea',{id:'ed-'+i,value:it.t.replaceAll(CUT,''),rows:3});li.append(ta,el('button',{type:'button',textContent:'저장',onclick:()=>{it.t=ta.value;cutMark(it);it.ok=true;editing=-1;draw()}}))}
+    if(it.crops||it.added){const ta=el('textarea',{id:'im-'+i,value:it.t,rows:Math.min(4,1+(it.t.length/28|0)),oninput:()=>{it.t=ta.value;it.ok=true;nn.textContent=size(val(it),noSp())+'자';sum()}}),nn=el('span',{className:'n',textContent:size(val(it),noSp())+'자'});ta.setAttribute('aria-label',i+1+'번째 줄 글');
+      li.append(el('div',{className:'t'},...(it.crops||[]).map(cropEl),ta),nn)}
+    else if(editing===i){const ta=el('textarea',{id:'ed-'+i,value:it.t.replaceAll(CUT,''),rows:3});li.append(ta,el('button',{type:'button',textContent:'저장',onclick:()=>{it.t=ta.value;cutMark(it);it.ok=true;editing=-1;draw()}}))}
     else li.append(el('span',{className:'t',textContent:it.t.replaceAll(CUT,'')}),el('span',{className:'n',textContent:size(val(it),noSp())+'자'}));
     li.append(el('span',{className:'m'},[i+1+'번째',it.id,it.spk].filter(Boolean).join(' · '),it.why?el('span',{className:'why',textContent:' · '+it.why}):''));
     if(it.cut&&on&&editing!==i)li.append(el('div',{className:'row fix'},...[['띄우기',' '],['붙이기','']].map(([l,c])=>el('button',{type:'button',textContent:l,onclick:()=>{it.t=it.t.replace(CUT,c);cutMark(it);draw()}}))));
-    if(editing!==i)li.append(el('button',{type:'button',textContent:'고치기',onclick:()=>{editing=i;drawList();$('ed-'+i).focus()}}));
+    if(it.crops||it.added){if(it.br&&on&&items[i-1]&&live(items[i-1])&&items[i-1].spk===it.spk)li.append(el('div',{className:'row fix'},el('button',{type:'button',textContent:'띄어쓰기 없이 윗줄에 붙이기',onclick:()=>{const p=items[i-1];p.t+=it.t;p.crops=[...(p.crops||[]),...(it.crops||[])];items.splice(i,1);draw()}})))}
+    else if(editing!==i)li.append(el('button',{type:'button',textContent:'고치기',onclick:()=>{editing=i;drawList();$('ed-'+i).focus()}}));
     return li}));
   $('more').hidden=L.length<=limit}
 
@@ -449,7 +516,7 @@ function build(){if(!src)return;editing=-1;leadOn=false;
   else if(src.pages)items=pdfItems(src.pages);
   else items=textItems(src.lines);
   const names=new Set(items.map(i=>i.spk));picked=new Set([...picked].filter(p=>names.has(p)));
-  tab=items.some(i=>i.doubt)?'doubt':'on';limit=150;draw()}
+  if(src.shots)linkCrops();tab=!src.shots&&items.some(i=>i.doubt)?'doubt':'on';limit=150;draw()}
 function say(t,err){$('msg').textContent=t;$('msg').className=err?'err':''}
 function load(s,name){src=s;ov={};picked=new Set;forced=new Set;cues=new Map;opt={paren:false,mute:false,lead:true};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
   if(!items.some(i=>i.on))say('셀 대사를 찾지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true);
@@ -460,7 +527,11 @@ function sheetFromText(t,sep){const R=[];let row=[],f='',q=false;t=t.replace(/\r
   row.push(f);R.push(row);return R}
 function decode(buf){const b=new Uint8Array(buf);if(b[0]===255&&b[1]===254)return new TextDecoder('utf-16le').decode(buf);if(b[0]===254&&b[1]===255)return new TextDecoder('utf-16be').decode(buf);
   try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch{return new TextDecoder('euc-kr').decode(buf)}}
-async function open(file){if(!file)return;const ext=file.name.split('.').pop().toLowerCase();say('읽는 중이에요.');
+const IMG=/\.(png|jpe?g|jfif|webp|bmp|gif|heic|heif)$/i,isImg=f=>f.type.startsWith('image/')||IMG.test(f.name);
+function fail(e){console.error(e.message);say(e.message==='ocrnet'?'글자 읽는 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 넣어 주세요.':e.message==='img'?'이미지를 열지 못했어요. PNG나 JPG로 저장해서 넣어 주세요.':'이미지를 읽지 못했어요. 다시 넣어 주세요.',true)}
+async function openAll(list){const f=[...list],im=f.filter(isImg);if(!f.length)return;if(im.length){try{await openShots(im)}catch(e){fail(e)}if(im.length<f.length)say('이미지와 다른 파일을 같이 넣어서 이미지만 읽었어요. 다른 파일은 따로 넣어 주세요.',true);return}
+  await open(f[0]);if(f.length>1)say(f[0].name+'만 읽었어요. 문서는 한 번에 하나씩 넣어 주세요.',true)}
+async function open(file){if(!file)return;run++;const ext=file.name.split('.').pop().toLowerCase();say('읽는 중이에요.');
   if(/^(doc|xls)$/.test(ext))return say(`옛날 형식이에요. ${ext}x로 다시 저장해서 넣어 주세요.`,true);
   try{const buf=await file.arrayBuffer();
     if(/^xls[xm]$/.test(ext))load({sheets:await readXlsx(buf)},file.name);
@@ -469,7 +540,7 @@ async function open(file){if(!file)return;const ext=file.name.split('.').pop().t
     else if(ext==='pdf'){const pages=await readPdf(buf);if(!pages.flat().length)return say('글자가 없는 PDF예요. 스캔한 파일이나 사진은 셀 수 없어요.',true);load({pages},file.name)}
     else if(/^(csv|tsv)$/.test(ext))load({sheets:[{name:file.name,rows:sheetFromText(decode(buf),ext==='csv'?',':'\t')}]},file.name);
     else if(ext==='txt')load({lines:clean2(decode(buf))},file.name);
-    else say('워드, 한글, PDF, 엑셀, 텍스트 파일만 읽을 수 있어요.',true)}
+    else say('워드, 한글, PDF, 엑셀, 텍스트 파일과 캡처 이미지만 읽을 수 있어요.',true)}
   catch(e){console.error(e.message);const H={hwppw:'암호가 걸린 한글 파일이에요. 암호를 풀어서 다시 저장해 주세요.',hwpdist:'배포용으로 잠긴 한글 파일이에요. PDF로 받거나 대사를 복사해서 붙여넣어 주세요.',hwp3:'아주 옛날 형식의 한글 파일이에요. 한글에서 다시 저장해서 넣어 주세요.'}[e.message];say(H?H:e.message==='net'?'PDF를 읽는 도구를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 넣어 주세요.':/password/i.test(e.name+e.message)||e.message==='zip'?'파일을 열 수 없어요. 암호가 걸려 있다면 풀어서 다시 저장해 주세요.':'파일을 읽지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true)}}
 
 /* ---------- 워드 저장 ---------- */
@@ -491,19 +562,22 @@ function makeDocx(paras){const W='xmlns:w="http://schemas.openxmlformats.org/wor
 
 /* ---------- 버튼 ---------- */
 const note=t=>{$('outmsg').textContent=t;clearTimeout(note.t);note.t=setTimeout(()=>$('outmsg').textContent='',5000)};
-$('file').onchange=e=>{$('paste').value='';open(e.target.files[0]);e.target.value=''};
+$('file').onchange=e=>{$('paste').value='';openAll(e.target.files);e.target.value=''};
 // 핸드폰은 한글 파일 종류를 몰라 흐리게 막을 수 있어서, 모든 파일을 고를 수 있게 둔다
 if(matchMedia('(pointer:coarse)').matches)$('file').removeAttribute('accept');
 const drop=$('drop');drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};drop.ondragleave=()=>drop.classList.remove('over');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0])open(e.dataTransfer.files[0])};
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('over');openAll(e.dataTransfer.files)};
+// 캡처한 뒤 Ctrl+V로 바로 붙여넣기
+document.addEventListener('paste',e=>{const f=[...(e.clipboardData?.files||[])].filter(isImg);if(f.length&&!e.clipboardData.getData('text/plain')){e.preventDefault();$('paste').value='';openAll(f)}});
 let htmlRows=null;
 $('paste').onpaste=e=>{const h=e.clipboardData?.getData('text/html')||'';htmlRows=null;if(/<table/i.test(h)&&!$('paste').value){const d=new DOMParser().parseFromString(h,'text/html');d.querySelectorAll('br').forEach(b=>b.replaceWith('\n'));
   const tb=d.querySelector('table');if(tb)htmlRows=[...tb.rows].map(r=>[...r.cells].flatMap(c=>[clean(c.textContent),...Array(Math.max(0,c.colSpan-1)).fill('')]))}};
-$('paste').oninput=()=>{const t=$('paste').value;if(!t.trim()){src=null;items=[];say('');draw();return}
+$('paste').oninput=()=>{run++;const t=$('paste').value;if(!t.trim()){src=null;items=[];say('');draw();return}
   if(htmlRows){const r=htmlRows;htmlRows=null;return load({sheets:[{name:'붙여넣은 표',rows:r}]},'붙여넣은 표')}
   load({lines:clean2(t)},'붙여넣은 글')};
 $('demo').onclick=()=>{$('paste').value='하루: 오늘 녹음 끝나면 떡볶이 먹으러 갈래?\n민서: 좋아! 대신 매운맛은 안 돼.\n하루: 약속할게. 진짜 하나도 안 매운 걸로!\n(문이 열리는 소리)\n민서: 어, 벌써 시작하나 봐.';$('paste').oninput();say('예시 대본이에요. 비우기를 누르면 지워져요.')};
-$('clear').onclick=()=>{$('paste').value='';src=null;items=[];picked=new Set;say('');draw()};
+$('addline').onclick=()=>{items.push(mk('',{added:true,spk:form==='full'&&picked.size===1?[...picked][0]:''}));tab='on';limit=Math.max(limit,items.length);draw();$('im-'+(items.length-1))?.focus()};
+$('clear').onclick=()=>{run++;$('paste').value='';src=null;items=[];picked=new Set;say('');draw()};
 $('addname').onclick=()=>{const q=$('myname').value.trim();if(!q)return;const k=s=>s.replace(/\s/g,'').toLowerCase(),hit=[...new Set(items.map(i=>i.spk))].filter(s=>s&&k(s).includes(k(q)));
   if(!hit.length&&src&&!src.sheets){forced.add(q);build();if(items.some(i=>i.spk===q))hit.push(q);else{forced.delete(q);build()}}
   if(hit.length)hit.forEach(h=>picked.add(h));$('myname').value='';draw();if(!hit.length)$('castmsg').textContent=`"${q}" 이름이 적힌 대사를 찾지 못했어요.`};
