@@ -106,7 +106,8 @@ const clean=s=>s.replace(/[\ue000\u200b\ufeff\u2060]/g,'').replace(/\r\n?|\u2028
 const flat=s=>clean(s).replace(/[ \t]*\n(?:[ \t]*\n)+[ \t]*/g,'').replace(/[ \t]*\n[ \t]*/g,' ');
 // 괄호 안 글 가운데 drop이 참인 것만 뺀다. 앞뒤 띄어쓰기가 겹치지 않게 한 칸만 남긴다
 const PAREN=/\(([^()]*)\)|（([^（）]*)）/g;
-const paren=(s,drop=()=>true)=>{const r=s.replace(PAREN,(m,a,b)=>drop((a??b).trim())?'\ue001':m);return r===s?s:r.replace(/(^|\s)(?:\ue001\s*)+/g,'$1').replace(/\ue001/g,'').trim()};
+const PAREN2=/\(([^()]*)\)|（([^（）]*)）|\[([^\[\]]*)\]|〈([^〈〉]*)〉|<([^<>]*)>|【([^【】]*)】/g;
+const paren=(s,drop=()=>true,rx=PAREN)=>{const r=s.replace(rx,(m,...g)=>drop((g.slice(0,-2).find(x=>x!==undefined)||'').trim())?'\ue001':m);return r===s?s:r.replace(/(^|\s)(?:\ue001\s*)+/g,'$1').replace(/\ue001/g,'').trim()};
 // (한숨), (침음)처럼 호흡·감정·말투를 적은 것. 문장으로 끝나면 속마음 대사로 본다
 const CUEWORD='침음|한숨|탄식|신음|숨소리|호흡|들숨|날숨|심호흡|헐떡임?|웃음|웃음소리|미소|폭소|실소|비웃음|코웃음|쓴웃음|헛웃음|눈웃음|울음|흐느낌|훌쩍|훌쩍임|울먹|울먹임|오열|비명|기침|헛기침|재채기|하품|침묵|정적|놀람|놀라서|당황|당황함|분노|화남|화나서|짜증|슬픔|기쁨|진지|다급|다급함|차분|속삭임|속삭이듯|중얼|중얼거림|감탄|콧노래|혀 ?차기|혀 ?차는 소리|침 ?삼킴|숨 ?들이마심|숨 ?들이쉼|숨 ?내쉼|울컥|피식|머뭇|머뭇거림|망설임|긴장|떨림|sighs?|laughs?|gasps?|pause';
 const CUE1=new RegExp(`^(?:\\S{1,6}\\s?){0,2}(?:${CUEWORD})$`,'i'),CUE2=/(?:며|면서|듯|듯이|하게|스럽게|목소리로|말투로|톤으로|표정으로|소리|톤)$/;
@@ -157,7 +158,8 @@ async function readXlsx(buf){const get=await unzip(buf);
 async function readDocx(buf){const get=await unzip(buf),src=await get('word/document.xml');if(!src)throw Error('docx');
   const body=tags(xml(src),'body')[0];
   const ptext=p=>{let s='';const walk=n=>{for(const c of n.children){const l=c.localName;if(l==='t')s+=c.textContent;else if(l==='tab'&&n.localName==='r')s+='\t';else if(l==='br'||l==='cr')s+='\n';else if(l==='noBreakHyphen')s+='-';else if(!/^(del|Fallback|pPr|rPr|txbxContent|tbl)$/.test(l))walk(c)}};walk(p);return s};
-  const parts=[];const go=n=>{for(const c of n.children){if(c.localName==='p'){const s=ptext(c);(parts.at(-1)?.lines||(parts.push({lines:[]}),parts.at(-1).lines)).push(clean(s).trim())}
+  const pen=p=>{for(const r of tags(p,'r')){if(!r.textContent.trim())continue;const h=tags(r,'highlight')[0],d=kids(r,'rPr').flatMap(x=>kids(x,'shd'))[0],a=(x,k)=>[...x.attributes].find(q=>q.localName===k)?.value,v=h?a(h,'val'):d&&a(d,'fill');if(v&&!/^(none|auto|ffffff)$/i.test(v))return v}return''};
+  const parts=[];const go=n=>{for(const c of n.children){if(c.localName==='p'){if(!parts.at(-1)?.lines)parts.push({lines:[],hl:[]});parts.at(-1).lines.push(clean(ptext(c)).trim());parts.at(-1).hl.push(pen(c))}
     else if(c.localName==='tbl')parts.push({rows:kids(c,'tr').map(r=>kids(r,'tc').map(tc=>tags(tc,'p').map(ptext).join('\n').trim()))});
     else if(c.localName==='sdt')kids(c,'sdtContent').forEach(go)}};
   go(body);return parts}
@@ -326,7 +328,120 @@ function leadSplit(texts){
     const m=LEAD.exec(l);if(!m||!known.has(m[1]))return null;if(!two.has(m[1]))return[m[1],m[2]];const k=/^(\S+)\s+(\S[\s\S]*)$/.exec(m[2]);return k?[m[1]+' '+k[1],k[2]]:[m[1],m[2]]};
   return{split,auto}}
 
-function textItems(lines){
+/* 이름을 적는 방식은 대본마다 다르다. 아래 방식들을 모두 대 보고, 이름이 가장 잘 되풀이되는 것을 그 대본의 방식으로 쓴다 */
+const PN='(?:\\s*[(（][^()（）]*[)）])?\\s*';
+const SPLITS={
+  colon:s=>NAME.exec(s),
+  brk:s=>/^[\[【<〈《]\s*([^\[\]【】<>〈〉《》:：]{1,14}?)\s*[\]】>〉》]\s*(?:[(（][^()（）]*[)）])?\s*[:：]?\s*(\S[\s\S]*)$/.exec(s),
+  tab:s=>/^([^\s:：][^\t:：]{0,13}?)[ ]*\t+\s*(\S[\s\S]*)$/.exec(s),
+  bar:s=>new RegExp('^([^\\s:：|>()\\[\\]–—\\-][^:：|>()\\[\\]–—]{0,13}?)'+PN+'(?:\\||>|\\)|\\s[-–—](?=\\s)|[–—])\\s*(\\S[\\s\\S]*)$').exec(s),
+  quote:s=>new RegExp('^([^\\s"“「『:：.,!?][^"“「『:：.,!?()]{0,13}?)'+PN+'["“「『]([^"“”「」『』]+)["”」』]$').exec(s)};
+const SECT=/^\d{1,2}\s*[.)]\s*([^()（）.,!?…:：]{1,14}?)\s*[(（][^()（）]*[)）]?\s*_?$/;
+const TAG=/^(?:[<\[【〈《]\s*([^<>\[\]【】〈〉《》:：]{1,12}?)\s*[>\]】〉》]|([^\s<>:：()]{1,8})[>)]|(\d{1,3}[.)]))\s*(?=\S)/;
+const TITLE=/^(?:소?제목|타이틀|부제|title)/i, SFX=/효과음|음향|음악|배경음|bgm|sfx|^se$|소리$/i;
+const PLACE=/^(?:짧은|긴|다시)?\s*(?:회상|현실|상상|플래시백|몽타주|화면 ?전환|전환|페이드 ?(?:인|아웃)|암전|오프닝|엔딩|인트로|아웃트로|끝|the end|등장 ?인물|캐릭터 ?소개|줄거리|시놉시스)(?:\s*(?:씬|장면|시작|끝|종료))?$/i;
+const notName=k=>NOTNAME.test(k)||PLACE.test(k)||TITLE.test(k)||(!/목소리$/.test(k)&&/(?:효과음|음향|음악|배경음|bgm|소리|자막|화면|지문|장면)$/i.test(k));
+const HEADNAME=l=>l.replace(/[(（][^()（）]*[)）]/g,'').replace(/^[\[【<〈《]\s*|\s*[\]】>〉》]$/g,'').replace(/\s*[:：]$/,'').trim();
+const STAGE=/화면|카메라|클로즈 ?업|줌 ?(?:인|아웃)|페이드|컷|씬|배경|장면|효과음|bgm|자막|음악|암전|플래시백|몽타주|회상|등장|퇴장|시점|앵글|전환|나레이션 없음/i;
+const MUTE=/(?:보이스|음성|녹음|대사)\s*(?:없음|x(?![a-z]))/i;
+const NARR=/^(?:내레이션|나레이션|내레이터|나레이터|해설|narrat\w*|na|n)$/i;
+
+// 이름 없는 줄이 말인지 설명인지 점수를 매긴다. 0보다 크면 설명, 작으면 말에 가깝다
+function tone(l,who){
+  let s=l.replace(/[(（][^()（）]*[)）]/g,' ').trim(),n=0;if(!s)return 3;
+  const end=/([.!?。！？~…♡♥♪"”'’]*)$/.exec(s)[1],body=s.slice(0,s.length-end.length).trim(),c=body.slice(-1),b=body.slice(-2,-1).charCodeAt(0),jong=b>=0xac00&&b<=0xd7a3?(b-0xac00)%28:-1;
+  const polite=/(?:니다|니까|세요|에요|예요|어요|아요|까요|네요|죠|지요|시오|요)$/.test(body);
+  if(/[?!~♡♥♪？！]/.test(end))n-=2;else if(/…|\.\./.test(end))n-=1;
+  if(polite)n-=2;
+  else if(c==='다'&&!/[?!~？！]/.test(end)&&(jong===4||jong===20||/(?:있|없|같|이)다$/.test(body)))n+=2.5;       // 한다, 간다, 있다, 했다
+  else if(/(?:모습|장면|표정|클로즈 ?업|전환|화면|몽타주|등장|퇴장|시점|상태|눈빛|뒷모습|실루엣)$/.test(body))n+=2;
+  else if(/[가-힣]/.test(c)&&(c.charCodeAt(0)-0xac00)%28===16&&!/(?:처음|마음|다음|지금|요즘|그럼|사람|이름|아침|점심|엄마|웃음)$/.test(body)&&!end.replace('.',''))n+=1.5; // 보여짐, 바라봄
+  else if(/(?:거든|잖아|구나|는데|은데|던데|할게|을게|갈게|볼게|래|냐|니|네|지|자|야|어|아|군|까|걸|라고|다고|해|줘|봐|돼)$/.test(body))n-=1.2;
+  if(who.subj?.test(s))n+=1.5;
+  if(who.last?.test(body))n+=2;
+  if(STAGE.test(s))n+=1.2;if(/(?:말투|톤|느낌|연기|녹음|목소리|버전).*(?:부탁|주세요|바랍니다|해 ?주시)/.test(s))n+=5;
+  if(/(?:^|\s)(?:나|난|나는|내가|나도|나를|날|내|저|저는|제가|저도|제|너|넌|너는|네가|너도|널|우리|우린|당신|여러분)(?=\s|$|[,!?])/.test(s))n-=1;
+  if(/^["“「『]/.test(s))n-=2;
+  return n}
+
+// 이 대본에서 이름을 어떻게 적었는지 찾는다
+function findStyle(full,lines=full){
+  const n=full.length;let best=null;
+  for(const [kind,fn] of Object.entries(SPLITS)){const f=new Map;let k=0;
+    for(const l of full){const t=kind!=='brk'&&TAG.exec(l),m=(t&&fn(l.slice(t[0].length)))||fn(l);if(!m)continue;const q=m[1].trim();
+      if(notName(q)||(kind!=='colon'&&(/[.,!?…~]/.test(q)||q.split(/\s+/).length>3||NOLEAD.test(q)||SCENE.test(q))))continue;k++;f.set(q,(f.get(q)||0)+1)}
+    const rep=[...f.values()].filter(v=>v>1).reduce((a,v)=>a+v,0),top=Math.max(0,...f.values());
+    const ok=kind==='colon'?(k>=3&&k>=n*.25&&top>1)||(n<=6&&k>=2&&k>=n*.5):k>=3&&k>=n*.25&&top>1&&rep>=k*.6&&(f.size>1||k>=n*.6);
+    const v=k*(kind==='colon'?1.2:1);if(ok&&(!best||v>best.v))best={kind,fn,f,v}}
+  if(best)return best;
+  // "1. 이름 (나이나 성격)" 아래에 긴 대사가 오는 오디션 방식
+  const sect=full.map(l=>SECT.exec(l)?.[1].trim()).filter(k=>k&&!notName(k));if(sect.length>1&&sect.length<=full.length*.5)return{kind:'sect',f:new Map(sect.map(k=>[k,1]))};
+  // 이름만 적힌 줄 아래에 대사가 오는 방식
+  const rep=new Map;for(const [i,l] of lines.entries()){if(!l)continue;const k=HEADNAME(l),lone=lines!==full&&!lines[i-1]&&!!lines[i+1]&&!/^[(（]/.test(l),mark=lone||/[:：\]】>〉》]$/.test(l);if(k&&k.length<=12&&!ENDS.test(k)&&!/^\d+[.)]|시험|문제|대본|안내|질문/.test(k)&&(mark||!/^[(（]/.test(l))&&!notName(k)&&!SCENE.test(k)&&!/^[※#*]/.test(k)&&l.length<=30){const o=rep.get(k)||{n:0,mark:0};o.n++;if(mark)o.mark++;rep.set(k,o)}}
+  const all=[...rep].filter(([,o])=>o.mark===o.n),many=all.reduce((a,[,o])=>a+o.n,0),hs=[...rep].filter(([,o])=>o.n>=3||(o.n>=2&&o.mark===o.n)||(o.mark===o.n&&many>=3&&all.some(([,q])=>q.n>1))),names=new Map(hs.map(([k,o])=>[k,o.n]));
+  if(names.size>=2&&[...names.values()].reduce((a,v)=>a+v,0)>=full.length*.1){for(const [k,o] of rep)if(o.mark===o.n)names.set(k,o.n);return{kind:'head',f:names}}
+  const lead=leadSplit(full);return lead?.auto?{kind:'lead',lead,f:new Map}:null}
+
+function styled(lines,st,hl){
+  const known=new Set(st.f.keys());for(const f of forced)known.add(f);
+  const cut=(s,any)=>{const ok=(m,k)=>{const q=m[1].trim();return k===st.kind||known.has(q)?{name:q,t:m[2]}:null};
+    if(st.kind==='lead'){const m=st.lead.split(s);if(m)return{name:m[0],t:m[1]}}
+    if(st.fn){const m=st.fn(s);if(m&&(st.kind==='colon'||known.has(m[1].trim())))return ok(m,st.kind)}
+    for(const [k,fn] of Object.entries(SPLITS))if(k!==st.kind){const m=fn(s);if(m&&known.has(m[1].trim()))return ok(m,k)}
+    return null};
+  const look=l=>{if(st.kind==='sect'){const m=SECT.exec(l);if(m&&known.has(m[1].trim()))return{head:m[1].trim()};return cut(l)}const g=TAG.exec(l),name=g&&HEADNAME(g[0]);
+    if(g&&!(name&&known.has(name))){const r=cut(l.slice(g[0].length));if(r)return{...r,tag:(g[1]||g[2]||'').trim()}}
+    const r=cut(l);if(r)return r;
+    // 이름 자리에 괄호가 섞이거나 콜론이 빠진 줄: "(이름 속마음): 대사", "(여럿) 이름: 대사", "이름 (감정) 대사"
+    let m=/^[(（]([^()（）]{1,20})[)）]\s*[:：]\s*(\S[\s\S]*)$/.exec(l);if(m&&[...known].some(k=>m[1].startsWith(k)))return{name:m[1].trim(),t:m[2]};
+    m=/^[(（][^()（）]*[)）]\s*(\S[\s\S]*)$/.exec(l);if(m){const q=cut(m[1]);if(q&&known.has(q.name))return q}
+    m=/^([^()（）:：]{1,14}?)\s*[(（][^()（）]*[)）]\s*(\S[\s\S]*)$/.exec(l);if(m&&known.has(m[1])&&tone(m[2],{})<0)return{name:m[1],t:m[2]};
+    const h=HEADNAME(l);if(known.has(h)&&l.length<=30&&(st.kind==='head'||/[:：\]】>〉》]$/.test(l)))return{head:h};return null};
+  const rows=lines.map(l=>l?{l,r:look(l)}:null);
+  if(st.kind==='lead')for(const x of rows)if(x?.r?.name)known.add(x.r.name);
+  // 이름과 조사: "하늘이가", "하늘은"처럼 이름이 주어로 나오면 설명일 때가 많다
+  const nm=[...new Set([...known].flatMap(k=>k.split(/\s*[,·ㆍ・/&+、]\s*/)).flatMap(k=>[k,k.split(/\s+/).at(-1)]))].filter(k=>k.length>1&&!NARR.test(k)).map(k=>k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|');
+  const who=nm?{subj:new RegExp(`(?:^|[\\s,])(?:${nm})이?(?:이|가|은|는|의|을|를|에게|한테|도|와|과)(?=\\s)`),last:new RegExp(`(?:는|은|한|던|인|된|린|진|한테|위의|속의?) (?:${nm})$`)}:{};
+  const wrapped=l=>/^[\[(<【〈《（].*[\])>】〉》）]$/.test(l)&&!paren(paren(l,()=>true,PAREN2),()=>true,PAREN2).trim(),marked=l=>/^[※#*■□▶▷●○◆◇→☞]/.test(l)||SCENE.test(l)&&l.length<=60||/^S\d+[.\s]|^(?:INT|EXT)[.\s]/i.test(l);
+  // 이름 바로 아래에 붙은 이름 없는 줄들이 대체로 말인지 설명인지 먼저 본다
+  let cur=null,prev=false;const near=[];for(const x of rows){if(!x){prev=false;continue}if(x.r){cur=x.r;prev=true;continue}if(cur&&prev&&!wrapped(x.l)&&!marked(x.l))near.push(tone(x.l,who));else prev=false}
+  const speak=/head|sect/.test(st.kind)||(near.length&&near.filter(v=>v<0).length>=near.length*.6);
+  const under=/head|sect/.test(st.kind),out=[];cur=null;let blank=true,open=false;const put=(i,it)=>{if(hl?.[i])it.hl=hl[i];it.named=true;out.push(it);return it};
+  rows.forEach((x,i)=>{if(!x){blank=true;if(!under)open=false;return}const {l,r}=x;
+    if(r?.head){cur=r.head;open=true;put(i,off(l,'캐릭터 이름',{kind:'name'}));blank=true;return}
+    if(r){const k=r.name,own=[...known].some(b=>b!==k&&k.startsWith(b+'의 '));
+      if(notName(k)||own||(st.kind==='colon'&&k.split(/\s+/).length>3&&(st.f.get(k)||0)<2)){const kind=TITLE.test(k)?'title':SFX.test(k)?'sfx':'narr';
+        put(i,off(l,{title:'제목이에요',sfx:'효과음이에요',narr:'설명글로 보여요'}[kind],{kind,near:cur||'',doubt:kind==='title'}));cur=null;open=false;blank=false;return}
+      cur=k;open=true;const it=put(i,mk(r.t,{spk:k}));if(TITLE.test(r.tag||'')){it.kind='title';it.why='제목'}
+      blank=false;return}
+    const n0=cur||'';
+    if(/^[(\[<【※#*]/.test(l)&&MUTE.test(l)){put(i,off(l,'음성 없는 글',{kind:'brk',near:n0}));open=false;blank=false;return}
+    if(marked(l)||wrapped(l)){const th=/^[(（]([^()（）]*)[)）]$/.exec(l)?.[1].trim(),say=th&&!isCue(th)&&tone(th,who)<=-1,mute=MUTE.test(l);
+      if(say&&open)put(i,mk(l,{spk:cur,br:!blank,kind:'inner',doubt:true,why:'속마음 대사인가요?'}));
+      else{put(i,off(l,mute?'음성 없는 글':marked(l)?'장면 제목이나 메모예요':'설명글로 보여요',{kind:marked(l)?'scene':'brk',near:n0,doubt:!!say}));open=open&&(st.kind==='sect'||/^[(（]/.test(l))}
+      blank=false;return}
+    if(st.kind==='sect'&&!cur){put(i,mk(l,{br:!blank}));blank=false;return}
+    let v=tone(l,who);if(open&&!blank&&NARR.test(cur)||st.kind==='sect')v-=6;const joined=open&&(under||!blank);
+    if(joined&&(speak?v<1.5:v<=-2)){put(i,mk(l,{spk:cur,br:!blank,kind:'cont',...(under&&v<0||speak&&v<=-1?{}:{doubt:true,why:`${cur} 대사에 이어지는 줄인가요?`})}));blank=false;return}
+    put(i,off(l,'설명글로 보여요',{kind:'narr',near:n0,doubt:joined?v<1:v<=-1.5,...(v<=-1?{why:'누구 대사인지 모르겠어요'}:{})}));open=under&&open;blank=false});
+  // 대화 뒤에 이름 없는 긴 글이 이어지면 낭독문일 수 있으니 물어본다
+  for(let i=0;i<out.length;i++){let j=i,len=0;while(j<out.length&&!out[j].on&&out[j].kind==='narr'){len+=out[j].t.length;j++}if(j>i&&(len>=250||len>=120&&j-i===1))for(let k=i;k<j;k++){out[k].doubt=true;out[k].why='이름 없는 긴 글이에요. 녹음하는 글인가요?'}i=Math.max(i,j)}
+  return cast(out)}
+
+// 같은 사람인데 다르게 적힌 이름을 합치고, 여럿이 함께 하는 대사는 모두에게 넣는다
+function cast(out){
+  const f=new Map;for(const it of out)if(it.spk)f.set(it.spk,(f.get(it.spk)||0)+1);
+  const SEP=/\s*[,·ㆍ・/&+、]\s*/,solo=new Set([...f.keys()].filter(k=>!SEP.test(k)));
+  // 띄어쓰기나 대소문자만 다른 이름은 더 많이 쓴 쪽으로 합친다
+  const key=k=>k.replace(/\s/g,'').toLowerCase(),usual=new Map;for(const k of solo){const o=usual.get(key(k));if(!o||f.get(k)>f.get(o))usual.set(key(k),k)}
+  const same=k0=>{const k=usual.get(key(k0))||k0;let m=/^(.+?)[\s_-]*(?:N|NA|E|V\.?O\.?|OFF|독백|속마음|내레이션|나레이션|혼잣말|회상|목소리|소리)$/i.exec(k);if(m&&solo.has(m[1].trim()))return m[1].trim();
+    m=/^(?:상상|회상|꿈|기억|과거|현재|화면|전화|영상|거울|사진)\s*(?:속|의|속의)?\s+(.+)$/.exec(k);return m&&solo.has(m[1])?m[1]:k};
+  for(const it of out){if(!it.spk)continue;const p=it.spk.split(SEP).filter(Boolean);
+    if(p.length>1&&p.some(x=>solo.has(x)))it.spks=[...new Set(p.map(same))];else it.spk=same(it.spk)}
+  for(const it of out)if(it.near)it.near=same(it.near.split(SEP)[0]);
+  return out}
+
+function textItems(lines,hl){
   leadOn=false;
   let full=lines.filter(x=>x),n=full.length;if(!n)return[];
   // 번호 뒤가 대부분 탭이면 탭이 있는 줄만 번호 줄로 본다
@@ -334,44 +449,23 @@ function textItems(lines){
   const num=l=>tabbed&&!/^\s*\S+\t/.test(l)?null:NUM.exec(l),nums=full.map(num).filter(Boolean);
   if(nums.length>=3&&nums.length>=n*.35){
     if(nums.filter(m=>m[2].includes('\t')).length>nums.length*.5)return tableItems(nums.map(m=>[m[1],...m[2].split('\t').map(x=>x.trim())]));
-    const named=nums.filter(m=>{const k=NAME.exec(m[2]);return k&&!NOTNAME.test(k[1])}).length>nums.length*.5;
-    const lead=named?null:leadSplit(nums.map(m=>m[2]));if(lead?.auto)leadOn=true;
+    const st=findStyle(nums.map(m=>m[2]));
+    if(st&&st.kind!=='head'){leadOn=st.kind==='lead';const at=[],body=lines.map((l,i)=>{const m=l&&num(l);if(m)at[i]=m[1];return m?m[2]:l});const out=styled(body,st,hl);let i=-1;for(const it of out){do i++;while(!body[i]);if(at[i])it.id=at[i]}return out}
     let sec='',blank=true,last=null;const out=[];
     for(const l of lines){if(!l){blank=true;continue}const m=num(l);
-      if(m){let t=m[2],s=sec;const k=named&&NAME.exec(t);if(k){s=k[1];t=k[2]}else{const q=lead?.split(t);if(q)[s,t]=q}last=mk(t,{id:m[1],spk:s});out.push(last)}
-      else{const s=secName(l);if(s)sec=s;out.push(off(l,'번호 없는 글',{doubt:!s&&!blank&&last&&l.length<40&&out.length>8&&out.at(-1)===last}))}
+      if(m){last=mk(m[2],{id:m[1],spk:sec});out.push(last)}
+      else{const s=secName(l);if(s)sec=s;out.push(off(l,'번호 없는 글',{kind:'narr',doubt:!s&&!blank&&last&&l.length<40&&out.length>8&&out.at(-1)===last}))}
       blank=false}
     return out}
+  if(hl)hl=lines.flatMap((l,i)=>l.split('\n').map(()=>hl[i]));
   lines=lines.flatMap(l=>l.split('\n').map(x=>x.trim()));full=lines.filter(x=>x);n=full.length;
-  const nm=full.map(l=>NAME.exec(l)).filter(m=>m&&!NOTNAME.test(m[1])),freq={};nm.forEach(m=>freq[m[1]]=(freq[m[1]]||0)+1);
-  if(nm.length>=3&&nm.length>=n*.25&&Math.max(...Object.values(freq))>1){
-    let cur=null,blank=true;const out=[];
-    for(const l of lines){if(!l){blank=true;continue}const m=NAME.exec(l);
-      if(m&&!NOTNAME.test(m[1])){cur=m[1];out.push(mk(m[2],{spk:cur}))}
-      else if(m||blank||!cur||/^[(\[<【※#*]/.test(l)){out.push(off(l,'지문으로 보여요',{doubt:true}));cur=null}
-      else out.push(mk(l,{spk:cur,br:true}));
-      blank=false}
-    return out}
-  const rep={};full.forEach(l=>{if(l.length<=12&&!ENDS.test(l))rep[l]=(rep[l]||0)+1});
-  const names=new Set(Object.keys(rep).filter(k=>rep[k]>=3));
-  if(names.size>=2){let cur='',blank=true;const out=[];
-    for(const l of lines){if(!l){blank=true;continue}if(names.has(l)){cur=l;out.push(off(l,'캐릭터 이름'));blank=true;continue}
-      out.push(cur&&!/^[\[<【※#]/.test(l)?mk(l,{spk:cur,br:!blank}):off(l,'지문으로 보여요',{doubt:true}));blank=false}
-    return out}
-  const lead=leadSplit(full);
-  if(lead?.auto){leadOn=true;let cur=null,blank=true;const out=[],spaced=lines.filter(l=>!l).length>n*.3;
-    for(const l of lines){if(!l){blank=true;continue}const m=lead.split(l);
-      if(m){cur=m[0];out.push(mk(m[1],{spk:cur}))}
-      else if(SCENE.test(l)&&l.length<=40){out.push(off(l,'장면 제목'));cur=null}
-      else if(/^[(\[<【※#*]/.test(l)&&/(보이스|음성|녹음|대사)\s*(없음|x\b)/i.test(l)){out.push(off(l,'음성 없는 글'));cur=null}
-      else if(blank||!cur||/^[(\[<【※#*]/.test(l)){out.push(off(l,'누구 대사인지 모르겠어요',{doubt:true}));cur=null}
-      else out.push(mk(l,{spk:cur,br:true,...(spaced?{}:{doubt:true,why:`${cur} 대사에 이어지는 줄인가요?`})}));
-      blank=false}
-    return out}
+  const st=findStyle(full,lines);if(st){leadOn=st.kind==='lead';return styled(lines,st,hl)}
+  // 이름이 없는 대본: 전부 읽을 글로 보고, 기호로 표시된 지문만 뺀다
+  const lead=forced.size?leadSplit(full):null;
   let blank=true;const out=[];lines.forEach((l,i)=>{if(!l){blank=true;return}
     const q=lead?.split(l);if(q){out.push(mk(q[1],{spk:q[0]}));blank=false;return}
-    const th=/^[(（]([^()（）]*)[)）]$/.exec(l)?.[1].trim();if(th&&ENDS.test(th)){out.push(mk(l,{br:!blank,doubt:true,why:'속마음 대사인가요?'}));blank=false;return}
-    if(/^[\[(<【].*[\])>】]$/.test(l)||/^[※*#]/.test(l)||/^(BGM|SE|SFX|자막|화면|장면|씬|S#)(\s|\d|[:：])/i.test(l))out.push(off(l,'지문이나 메모로 보여요',{doubt:true}));
+    const th=/^[(（]([^()（）]*)[)）]$/.exec(l)?.[1].trim();if(th&&ENDS.test(th)){out.push(mk(l,{br:!blank,kind:'inner',doubt:true,why:'속마음 대사인가요?'}));blank=false;return}
+    if(/^[\[(<【〈].*[\])>】〉]$/.test(l)||/^[※*#]/.test(l)||/^(BGM|SE|SFX|효과음|자막|화면|장면|씬|S#)(\s|\d|[:：])/i.test(l))out.push(off(l,'지문이나 메모로 보여요',{kind:'brk',doubt:true}));
     else out.push(mk(l,{br:!blank}));blank=false});
   const f=out[0];if(f?.on&&out.length>3&&f.t.length<=30&&!ENDS.test(f.t)&&!out[1].br){f.doubt=true;f.why='제목일 수 있어요'}
   return out}
@@ -399,6 +493,9 @@ function tableItems(rows,ov={},tag=''){const r=roles(rows),dial=ov.dial??r.dial,
   const key=v=>v.replace(/\d+/g,'#'),none=v=>!v||/^(-1|0|x|없음|none|null|-)$/i.test(v),map={};
   const data=rows.map((x,i)=>({x,i})).slice(r.head+1);
   if(voice>=0&&spk>=0)for(const {x} of data){const v=(x[voice]||'').trim(),s=(x[spk]||'').trim();if(!none(v)&&!none(s)){const m=map[key(v)]??={};m[s]=(m[s]||0)+1}}
+  // 표 칸 안에 이름까지 적힌 콘티는 칸 안의 글을 통대본처럼 읽는다
+  if(spk<0&&voice<0&&r.fill<0&&ov.spk===undefined){const L=[],id=[];for(const {x,i} of data){const t=clean(x[dial]||'');if(!t.trim())continue;for(const q of t.split('\n'))if(q.trim()){L.push(q.trim());id.push(r.id>=0&&(x[r.id]||'').trim()||tag+(i+1)+'행')}L.push('')}
+    const st=findStyle(L.filter(Boolean));if(st&&!/head|lead/.test(st.kind))return styled(L,st).map((it,k)=>{it.id=id[k];return it})}
   const out=[];let carry='';
   for(const {x,i} of data){if(r.fill>=0&&ov.spk===undefined&&(x[r.fill]||'').trim())carry=x[r.fill].trim();
     const t=x[dial]||'';if(!t.trim())continue;let s=spk>=0?(x[spk]||'').trim():carry;const v=voice>=0?(x[voice]||'').trim():null;
@@ -440,17 +537,20 @@ function pdfItems(pages){
 /* ---------- 상태 ---------- */
 const ROUTES=[['kmong','크몽/개인외주','띄어쓰기·기호 포함'],['crepe','크레페 글자수당','띄어쓰기 제외, 기호 포함'],['page','크레페 장수당','워드 12pt, 문장마다 엔터']];
 const FORMS=[['mine','내 분량만 있음','전부 세요'],['full','통대본','내 캐릭터만 골라요']];
-let route='kmong',form='mine',items=[],src=null,picked=new Set,tab='all',limit=150,ov={},skip=new Set,opt={paren:false,mute:false,lead:true},forced=new Set,cues=new Map,leadOn=false,editing=-1,dl=null;
+let route='kmong',form='mine',items=[],src=null,picked=new Set,tab='all',limit=150,ov={},skip=new Set,opt={paren:false,mute:false,lead:true},forced=new Set,cues=new Map,kinds=new Map,leadOn=false,editing=-1,dl=null;
 try{route=ROUTES.some(r=>r[0]===localStorage.route)?localStorage.route:route}catch{}
 const noSp=()=>route==='crepe';
-const val=it=>{let s=flat(it.t);return paren(s,c=>opt.paren||!(cues.get(c)??!isCue(c)))};
-const live=it=>it.on||(it.mute&&opt.mute&&!it.hand);
-const use=it=>live(it)&&(form==='mine'||picked.has(it.spk));
+const inner=it=>it.kind==='inner'||/^\s*[(（][^()（）]*[)）]\s*$/.test(it.t);
+const cueOn=(c,it)=>cues.get(c)??(!isCue(c)&&(!it.named||inner(it)&&tone(c,{})<=-1));
+const val=it=>paren(flat(it.t),c=>opt.paren||!cueOn(c,it),it.named?PAREN2:PAREN);
+const live=it=>it.hand?it.on:(it.kind&&kinds.get(it.kind))??(it.on||!!(it.mute&&opt.mute));
+const own=it=>it.spks||[it.spk||(live(it)&&it.near)||''];
+const use=it=>live(it)&&(form==='mine'||own(it).some(k=>picked.has(k)));
 
 function tally(){const by=new Map;let total={n:0,lines:0,paras:[]},prev=-9;
   const add=(g,s,br,sp)=>{g.lines++;g.n+=size(s,noSp())+(br&&!noSp()?1:0);if(br&&g.paras.length)g.paras[g.paras.length-1]+=' '+s;else g.paras.push(s)};
   items.forEach((it,i)=>{if(!use(it))return;const s=val(it);if(!s)return;const br=it.br&&prev===i-1&&items[i-1].spk===it.spk;prev=i;
-    if(!by.has(it.spk))by.set(it.spk,{n:0,lines:0,paras:[]});add(by.get(it.spk),s,br);add(total,s,br)});
+    for(const k of own(it)){if(form==='full'&&!picked.has(k))continue;if(!by.has(k))by.set(k,{n:0,lines:0,paras:[]});add(by.get(k),s,br)}add(total,s,br)});
   if(route==='page')for(const g of [...by.values(),total]){g.paras=g.paras.flatMap(sentences);g.n=pageCount(g.paras)}
   return{by:[...by],total}}
 const unit=n=>route==='page'?n.toFixed(1)+'장':fmt(n)+'자';
@@ -464,9 +564,9 @@ function draw(){
   pick($('route'),ROUTES,route,v=>{route=v;try{localStorage.route=v}catch{}draw()});
   pick($('form'),FORMS,form,v=>{form=v;draw()});
   $('cast').hidden=form!=='full';
-  const cast={};items.forEach(it=>{if(it.spk)cast[it.spk]=(cast[it.spk]||0)+(live(it)?1:0)});
+  const cast={};const pen={};items.forEach(it=>{for(const k of own(it))if(k){cast[k]=(cast[k]||0)+(live(it)?1:0);if(it.hl)pen[k]=(pen[k]||0)+1}});const top=Object.keys(pen).sort((a,b)=>pen[b]-pen[a])[0];
   picked.forEach(p=>cast[p]??=0);
-  $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.':'캐릭터 이름을 찾지 못했어요. 이름을 직접 쓰고 추가를 눌러 보세요.';
+  $('castmsg').textContent=!items.length?'대본을 넣으면 캐릭터 목록이 나와요.':Object.keys(cast).length?'내 캐릭터를 모두 고르세요.'+(top&&!picked.size?` 형광펜은 "${top}"에 가장 많아요.`:''):'캐릭터 이름을 찾지 못했어요. 이름을 직접 쓰고 추가를 눌러 보세요.';
   $('chips').replaceChildren(...Object.entries(cast).filter(([k,n])=>n||picked.has(k)).sort((a,b)=>b[1]-a[1]).map(([k,n])=>chip(`${k} ${n}줄`,picked.has(k),()=>{picked.has(k)?picked.delete(k):picked.add(k);draw()})));
   sum();drawShots();drawCols();drawList()}
 function sum(){const {by,total}=tally();
@@ -484,23 +584,29 @@ function drawCols(){const t=src?.sheets;$('cols').hidden=$('sheets').hidden=true
   if(t.length>1){$('sheets').hidden=false;$('sheets').replaceChildren(el('span',{className:'soft',textContent:'셀 시트'}),...t.map((s,i)=>chip(s.name,!skip.has(i),()=>{skip.has(i)?skip.delete(i):skip.add(i);build()})))}}
 
 function drawList(){$('check').hidden=!items.length;if(!items.length)return;
-  const scope=items.map((it,i)=>({it,i})).filter(({it})=>form==='mine'||!picked.size||picked.has(it.spk)||(!it.spk&&it.doubt));
-  const sets={doubt:scope.filter(x=>x.it.doubt&&!x.it.ok),on:scope.filter(x=>use(x.it)),off:scope.filter(x=>!live(x.it)),all:scope};
+  // 형광펜은 놓친 곳이 많아 세는 기준으로 쓰지 않는다. 내 색인데 내 대사로 세지 않은 줄만 알려 준다
+  const ink={};if(form==='full'&&picked.size)items.forEach(it=>{if(it.hl&&own(it).some(k=>picked.has(k)))ink[it.hl]=(ink[it.hl]||0)+1});const mine=Object.keys(ink).sort((a,b)=>ink[b]-ink[a])[0];
+  const penned=it=>mine&&it.hl===mine&&!use(it)&&!it.hand;
+  const scope=items.map((it,i)=>({it,i})).filter(({it})=>form==='mine'||!picked.size||own(it).some(k=>picked.has(k))||picked.has(it.near)||(!it.spk&&!it.near&&it.doubt)||penned(it));
+  const sets={doubt:scope.filter(x=>(x.it.doubt||penned(x.it))&&!x.it.ok),on:scope.filter(x=>use(x.it)),off:scope.filter(x=>!live(x.it)),all:scope};
   if(tab==='doubt'&&!sets.doubt.length)tab='on';
   $('tabs').replaceChildren(...[['doubt','확인 필요'],['on','세는 줄'],['off','뺀 줄'],['all','전체']].filter(([k])=>k!=='doubt'||sets.doubt.length).map(([k,l])=>chip(`${l} ${sets[k].length}`,tab===k,()=>{tab=k;limit=150;drawList()})));
   const pn=items.filter(it=>live(it)&&/[(（]/.test(it.t)).length,mn=items.filter(it=>it.mute).length,b=[];
   const box=(k,l)=>{const c=el('input',{type:'checkbox',id:'opt-'+k,checked:opt[k],onchange:e=>{opt[k]=e.target.checked;k==='lead'?build():draw()}});return el('label',{className:'chk'},c,el('span',{textContent:l}))};
-  if(leadOn||!opt.lead)b.push(box('lead',leadOn?`줄 맨 앞 이름은 빼고 세기 (${[...new Set(items.map(i=>i.spk).filter(Boolean))].slice(0,4).join(', ')} 등)`:'줄 맨 앞 이름은 빼고 세기'));if(pn)b.push(box('paren',`괄호 안 글은 모두 빼기 (${pn}줄)`));if(mn)b.push(box('mute',`음성 표시가 없는 ${mn}줄도 세기`));const inP=new Map;if(!opt.paren)items.forEach(it=>{if(live(it)&&(form==='mine'||!picked.size||picked.has(it.spk)))for(const m of flat(it.t).matchAll(PAREN)){const c=(m[1]??m[2]).trim();if(c&&c.length<=20)inP.set(c,(inP.get(c)||0)+1)}});
-  if(inP.size){const on=c=>cues.get(c)??!isCue(c);b.push(el('p',{className:'soft',style:'margin:8px 0 6px',textContent:'짧은 괄호 글이에요. 검은 것은 세고, 흰 것은 빼요. 누르면 바뀌어요.'}),el('div',{className:'row',id:'cues',style:'margin-bottom:10px'},...[...inP].sort((x,y)=>on(x[0])-on(y[0])||y[1]-x[1]).slice(0,40).map(([c,n])=>chip(`(${c})${n>1?' '+n+'번':''}`,on(c),()=>{cues.set(c,!on(c));draw()}))))}
+  if(leadOn||!opt.lead)b.push(box('lead',leadOn?`줄 맨 앞 이름은 빼고 세기 (${[...new Set(items.map(i=>i.spk).filter(Boolean))].slice(0,4).join(', ')} 등)`:'줄 맨 앞 이름은 빼고 세기'));if(pn)b.push(box('paren',`괄호 안 글은 모두 빼기 (${pn}줄)`));if(mn)b.push(box('mute',`음성 표시가 없는 ${mn}줄도 세기`));const inP=new Map;if(!opt.paren)items.forEach(it=>{if(live(it)&&(form==='mine'||!picked.size||own(it).some(k=>picked.has(k))))for(const m of flat(it.t).matchAll(PAREN)){const c=(m[1]??m[2]).trim();if(c&&c.length<=30){const o=inP.get(c)||{n:0,it};o.n++;inP.set(c,o)}}});
+  if(inP.size){const on=c=>cueOn(c,inP.get(c).it);b.push(el('p',{className:'soft',style:'margin:8px 0 6px',textContent:'짧은 괄호 글이에요. 검은 것은 세고, 흰 것은 빼요. 누르면 바뀌어요.'}),el('div',{className:'row',id:'cues',style:'margin-bottom:10px'},...[...inP].sort((x,y)=>on(y[0])-on(x[0])||y[1].n-x[1].n).slice(0,40).map(([c,{n}])=>chip(`(${c})${n>1?' '+n+'번':''}`,on(c),()=>{cues.set(c,!on(c));draw()}))))}
+  // 종류별로 한 번에 세거나 뺀다. 처음 보는 양식이라 판단이 틀렸을 때 줄마다 고치지 않아도 된다
+  const KN={title:'제목',cont:'이름 없이 이어지는 줄',inner:'괄호로 묶인 속마음',narr:'지문·설명',brk:'괄호로 묶인 설명',scene:'장면 제목·메모',sfx:'효과음'},kc={};scope.forEach(({it})=>{if(KN[it.kind]){const o=kc[it.kind]??=[0,0];o[0]++;if(live(it))o[1]++}});
+  if(Object.keys(kc).length)b.unshift(el('p',{className:'soft',style:'margin:0 0 6px',textContent:'줄 종류예요. 검은 것은 세고, 흰 것은 빼요. 누르면 그 종류가 한 번에 바뀌어요.'}),el('div',{className:'row',id:'kinds',style:'margin-bottom:10px'},...Object.keys(KN).filter(k=>kc[k]).map(k=>{const on=kc[k][1]>kc[k][0]/2;return chip(`${KN[k]} ${kc[k][0]}줄`,on,()=>{kinds.set(k,!on);items.forEach(it=>{if(it.kind===k)it.hand=false});draw()})})));
   $('bulk').replaceChildren(...b);
   const L=sets[tab];$('list').replaceChildren(...L.slice(0,limit).map(({it,i})=>{
-    const on=live(it),li=el('li',{className:on?'':'off'}),c=el('input',{type:'checkbox',id:'ln-'+i,checked:on,onchange:e=>{it.on=e.target.checked;it.hand=true;it.ok=true;draw()}});c.setAttribute('aria-label',`${i+1}번째 줄 세기`);
+    const on=live(it),li=el('li',{className:on?'':'off'}),c=el('input',{type:'checkbox',id:'ln-'+i,checked:on,onchange:e=>{it.on=e.target.checked;if(it.on&&!it.spk&&!it.near&&form==='full'&&picked.size===1)it.spk=[...picked][0];it.hand=true;it.ok=true;draw()}});c.setAttribute('aria-label',`${i+1}번째 줄 세기`);
     li.append(c);
     if(it.crops||it.added){const ta=el('textarea',{id:'im-'+i,value:it.t,rows:Math.min(4,1+(it.t.length/28|0)),oninput:()=>{it.t=ta.value;it.ok=true;nn.textContent=size(val(it),noSp())+'자';sum()}}),nn=el('span',{className:'n',textContent:size(val(it),noSp())+'자'});ta.setAttribute('aria-label',i+1+'번째 줄 글');
       li.append(el('div',{className:'t'},...(it.crops||[]).map(cropEl),ta),nn)}
     else if(editing===i){const ta=el('textarea',{id:'ed-'+i,value:it.t.replaceAll(CUT,''),rows:3});li.append(ta,el('button',{type:'button',textContent:'저장',onclick:()=>{it.t=ta.value;cutMark(it);it.ok=true;editing=-1;draw()}}))}
     else li.append(el('span',{className:'t',textContent:it.t.replaceAll(CUT,'')}),el('span',{className:'n',textContent:size(val(it),noSp())+'자'}));
-    li.append(el('span',{className:'m'},[i+1+'번째',it.id,it.spk].filter(Boolean).join(' · '),it.why?el('span',{className:'why',textContent:' · '+it.why}):''));
+    li.append(el('span',{className:'m'},[i+1+'번째',it.id,own(it).join(', ')].filter(Boolean).join(' · '),...[it.why,penned(it)&&'내 형광펜 색인데 내 대사로 세지 않았어요'].filter(Boolean).map(w=>el('span',{className:'why',textContent:' · '+w}))));
     if(it.cut&&on&&editing!==i)li.append(el('div',{className:'row fix'},...[['띄우기',' '],['붙이기','']].map(([l,c])=>el('button',{type:'button',textContent:l,onclick:()=>{it.t=it.t.replace(CUT,c);cutMark(it);draw()}}))));
     if(it.crops||it.added){if(it.br&&on&&items[i-1]&&live(items[i-1])&&items[i-1].spk===it.spk)li.append(el('div',{className:'row fix'},el('button',{type:'button',textContent:'띄어쓰기 없이 윗줄에 붙이기',onclick:()=>{const p=items[i-1];p.t+=it.t;p.crops=[...(p.crops||[]),...(it.crops||[])];items.splice(i,1);draw()}})))}
     else if(editing!==i)li.append(el('button',{type:'button',textContent:'고치기',onclick:()=>{editing=i;drawList();$('ed-'+i).focus()}}));
@@ -512,13 +618,13 @@ function build(){if(!src)return;editing=-1;leadOn=false;
   else if(src.parts){const w=p=>p.rows?p.rows.flat().reduce((a,x)=>a+han(x),0):p.lines.reduce((a,x)=>a+han(x),0);
     const T=src.parts.filter(p=>p.rows).reduce((a,p)=>a+w(p),0),P=src.parts.filter(p=>p.lines).reduce((a,p)=>a+w(p),0);
     if(T>P)items=src.parts.flatMap(p=>p.rows?tableItems(p.rows):p.lines.filter(x=>x).map(x=>off(x,'표 밖의 글')));
-    else items=[...textItems(src.parts.flatMap(p=>p.lines||[''])),...src.parts.flatMap(p=>p.rows?p.rows.map(r=>r.filter(Boolean).join(' / ')).filter(Boolean).map(x=>off(x,'표 안의 글')):[])]}
+    else items=[...textItems(src.parts.flatMap(p=>p.lines||['']),src.parts.flatMap(p=>p.lines?p.hl||p.lines.map(()=>''):[''])),...src.parts.flatMap(p=>p.rows?p.rows.map(r=>r.filter(Boolean).join(' / ')).filter(Boolean).map(x=>off(x,'표 안의 글')):[])]}
   else if(src.pages)items=pdfItems(src.pages);
   else items=textItems(src.lines);
-  const names=new Set(items.map(i=>i.spk));picked=new Set([...picked].filter(p=>names.has(p)));
+  const names=new Set(items.flatMap(own));picked=new Set([...picked].filter(p=>names.has(p)));
   if(src.shots)linkCrops();tab=!src.shots&&items.some(i=>i.doubt)?'doubt':'on';limit=150;draw()}
 function say(t,err){$('msg').textContent=t;$('msg').className=err?'err':''}
-function load(s,name){src=s;ov={};picked=new Set;forced=new Set;cues=new Map;opt={paren:false,mute:false,lead:true};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
+function load(s,name){src=s;ov={};picked=new Set;forced=new Set;cues=new Map;kinds=new Map;opt={paren:false,mute:false,lead:true};skip=new Set(s.sheets?s.sheets.flatMap((x,i)=>x.hidden?[i]:[]):[]);build();
   if(!items.some(i=>i.on))say('셀 대사를 찾지 못했어요. 대사를 복사해서 붙여넣어 주세요.',true);
   else say(`${name}에서 대사 ${items.filter(i=>i.on).length}줄을 찾았어요.`)}
 
@@ -582,8 +688,8 @@ $('addname').onclick=()=>{const q=$('myname').value.trim();if(!q)return;const k=
   if(!hit.length&&src&&!src.sheets){forced.add(q);build();if(items.some(i=>i.spk===q))hit.push(q);else{forced.delete(q);build()}}
   if(hit.length)hit.forEach(h=>picked.add(h));$('myname').value='';draw();if(!hit.length)$('castmsg').textContent=`"${q}" 이름이 적힌 대사를 찾지 못했어요.`};
 $('myname').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)$('addname').click()};
-$('more').onclick=()=>{limit+=300;drawList()};$('reset').onclick=()=>{opt={paren:false,mute:false,lead:true};forced=new Set;cues=new Map;build()};
-$('assign').onclick=()=>{const a=+$('from').value,b=+$('to').value||a,n=$('asname').value.trim();if(!a||!n)return;items.slice(a-1,b).forEach(i=>i.spk=n);draw()};
+$('more').onclick=()=>{limit+=300;drawList()};$('reset').onclick=()=>{opt={paren:false,mute:false,lead:true};forced=new Set;cues=new Map;kinds=new Map;build()};
+$('assign').onclick=()=>{const a=+$('from').value,b=+$('to').value||a,n=$('asname').value.trim();if(!a||!n)return;items.slice(a-1,b).forEach(i=>{i.spk=n;delete i.spks});draw()};
 $('copy').onclick=async()=>{const {by,total}=tally(),r=ROUTES.find(r=>r[0]===route)[1];
   const t=[`[${r}] ${basis()}`,...(by.length>1?by.map(([k,g])=>`${k||'이름 없음'} ${g.lines}줄 · ${unit(g.n)}`):[]),`합계 ${total.lines}줄 · ${unit(total.n)}`].join('\n');
   try{await navigator.clipboard.writeText(t);note('복사했어요.')}catch{note('복사하지 못했어요. 결과를 길게 눌러 복사해 주세요.')}};
